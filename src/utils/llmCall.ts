@@ -5,6 +5,7 @@ import { startUtilityCall, type UtilityCallHandle } from '../services/llm/utilit
 import { recordCacheUsage, type LLMUsage } from '../services/llm/cacheTelemetry';
 import { llmFetch } from '../services/llm/llmFetch';
 import { getBodyMaxTokens, getLearnedOutputCap, parseOutputLimitError, rememberOutputCap, setBodyMaxTokens } from './outputTokenLimit';
+import { describeTruncation, planTruncationRetry, readReplyFinish } from './truncatedReply';
 
 const MAX_RETRIES = 3;
 const DEFAULT_RETRY_DELAY_MS = 300;
@@ -101,13 +102,17 @@ async function runInner(
     const format = getApiFormat(provider);
     const resolvedEffort = opts?.thinkingEffort !== undefined ? opts.thinkingEffort : (provider as EndpointConfig).thinkingEffort;
 
-    const body = buildChatBody(
-        provider,
-        [{ role: 'user', content: prompt }],
-        { stream: false, max_tokens: opts?.maxTokens, thinkingEffort: resolvedEffort }
-    );
-
-    if (opts?.temperature !== undefined) body.temperature = opts.temperature;
+    const buildBody = (maxTokens: number | undefined, effort: ThinkingEffort | undefined) => {
+        const built = buildChatBody(
+            provider,
+            [{ role: 'user', content: prompt }],
+            { stream: false, max_tokens: maxTokens, thinkingEffort: effort }
+        );
+        if (opts?.temperature !== undefined) built.temperature = opts.temperature;
+        return built;
+    };
+    let body = buildBody(opts?.maxTokens, resolvedEffort);
+    let sentEffort = resolvedEffort;
 
     const priority = opts?.priority ?? 'normal';
     const queue = getQueueForEndpoint(provider.endpoint);
@@ -125,8 +130,17 @@ async function runInner(
         setBodyMaxTokens(body, learnedCap);
     }
     let outputLimitRetried = false;
+    let truncationRetried = false;
+    const label = opts?.trackingLabel ?? modelName ?? provider.endpoint;
+    const warn = (message: string) => {
+        console.warn(`[llmCall] ${label}: ${message}`);
+        call?.recordWarning(message);
+    };
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    // Rate-limit retries are counted on their own: an output-cap or truncation
+    // retry must not use one up.
+    let attempt = 0;
+    for (;;) {
         await queue.acquireSlot(priority);
 
         let res: Response;
@@ -167,13 +181,40 @@ async function runInner(
             if (opts?.trackingLabel) {
                 recordCacheUsage(opts.trackingLabel, (data as { usage?: LLMUsage }).usage);
             }
-            return extractContent(data, provider);
+            const content = extractContent(data, provider);
+            const finish = readReplyFinish(data, format);
+            if (!finish.truncated) return content;
+
+            const sentMaxTokens = getBodyMaxTokens(body);
+            const plan = truncationRetried ? undefined : planTruncationRetry({
+                finish,
+                content,
+                sentMaxTokens,
+                effort: sentEffort,
+                ceiling: getLearnedOutputCap(provider.endpoint, modelName),
+            });
+            const problem = describeTruncation(finish, content, sentMaxTokens);
+            if (!plan) {
+                warn(truncationRetried ? `${problem}. The retry was cut off too; using what came back.` : `${problem}.`);
+                return content;
+            }
+            // Retry once with more room and, if it reasoned, low effort, instead of
+            // handing the caller an empty or half-written answer.
+            truncationRetried = true;
+            warn(`${problem}. Retrying with max_tokens=${plan.maxTokens}, thinking effort ${plan.thinkingEffort ?? 'default'}.`);
+            sentEffort = plan.thinkingEffort;
+            body = buildBody(plan.maxTokens, plan.thinkingEffort);
+            // buildChatBody may add a thinking reserve on top; never go below the plan.
+            const builtMax = getBodyMaxTokens(body);
+            if (builtMax === undefined) body.max_tokens = plan.maxTokens;
+            else if (builtMax < plan.maxTokens) setBodyMaxTokens(body, plan.maxTokens);
+            continue;
         }
 
         queue.onRateLimitHit();
         queue.releaseSlot();
 
-        if (attempt === MAX_RETRIES) {
+        if (attempt >= MAX_RETRIES) {
             const errBody = await res.text();
             throw new Error(`LLM API error ${res.status} (retries exhausted): ${errBody} (max_tokens=${opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
         }
@@ -188,7 +229,6 @@ async function runInner(
             `Waiting ${delay}ms then re-queuing for next open slot...`
         );
         await new Promise(resolve => setTimeout(resolve, delay));
+        attempt++;
     }
-
-    throw new Error('[LLMQueue] Unreachable');
 }

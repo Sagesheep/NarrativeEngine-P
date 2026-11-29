@@ -352,7 +352,7 @@ export async function runDirectorStage(
                 signal: directorSignal,
                 maxTokens: blockTokenCap(
                     BUILTIN_IDS.directorBrief,
-                    getBuiltinTokenCap(BUILTIN_IDS.directorBrief)?.default ?? 1500,
+                    getBuiltinTokenCap(BUILTIN_IDS.directorBrief)?.default ?? 4096,
                     state.settings.moduleTokens,
                 ),
                 thinking: isBlockEnabled('directorThinking', settings.aiTier, settings.moduleEnabled),

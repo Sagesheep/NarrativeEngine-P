@@ -268,12 +268,12 @@ export const BUILTIN_FINAL_USER_MODULES: readonly Builtin[] = [
             details: {
                 "trigger": "Automatic on Pro and Max tiers, before the main writer answers; the result is cached for repeated swipes of the same turn.",
                 "prompt": "WRITER BRIEF\n- [MANDATORY] <directive> (0–2 lines)\n- [SUGGESTION] <directive> (0–3 lines)",
-                "tokenImpact": "A separate utility-AI call has a 180-second timeout and a 1500-token output cap by default (user-adjustable from 400 to 8000). Its input NPC summary is capped at 120 tokens and it reads the last 5 timeline events; the line limits above remain the output contract.",
+                "tokenImpact": "A separate utility-AI call has a 180-second timeout and a 4096-token output cap by default (user-adjustable from 400 to 8000), so a reasoning model has room to answer after thinking. Its input NPC summary is capped at 120 tokens and it reads the last 5 timeline events; the line limits above remain the output contract.",
                 "quietWhen": "Lite tier, no provider, timeout, parse failure, or no correction worth making. A successful Brief suppresses the Watchdog nudge."
             },
             tokenCap: {
                 callLabel: "director-brief",
-                default: 1500,
+                default: 4096,
                 min: 400,
                 max: 8000,
             },

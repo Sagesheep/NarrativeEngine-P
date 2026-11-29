@@ -96,8 +96,9 @@ export async function analyzeScene(
     const request = {
         temperature: 0.1,
         priority: 'low' as const,
-        // Room for five longer events in a language that costs more tokens per word.
-        maxTokens: 2000,
+        // Room for five longer events in a language that costs more tokens per word, plus
+        // reasoning on hosts that think even when asked not to (NanoGPT, OpenRouter).
+        maxTokens: 4096,
         thinkingEffort: 'off' as const,
         signal,
         trackingLabel: 'scene-event-extract',

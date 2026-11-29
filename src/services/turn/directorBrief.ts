@@ -380,7 +380,7 @@ export async function runDirectorBrief(input: DirectorBriefInput): Promise<strin
         const raw = input.modelCall
             ? await input.modelCall(prompt, {
                 signal: input.signal,
-                maxTokens: input.maxTokens ?? 1500,
+                maxTokens: input.maxTokens ?? 4096,
                 priority: 'low',
                 thinkingEffort,
                 trackingLabel: TRACKING_LABEL,
@@ -388,7 +388,7 @@ export async function runDirectorBrief(input: DirectorBriefInput): Promise<strin
             })
             : await llmCall(provider!, prompt, {
                 signal: input.signal,
-                maxTokens: input.maxTokens ?? 1500,
+                maxTokens: input.maxTokens ?? 4096,
                 priority: 'low',
                 thinkingEffort,
                 trackingLabel: TRACKING_LABEL,

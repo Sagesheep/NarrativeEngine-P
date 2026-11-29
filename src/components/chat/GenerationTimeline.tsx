@@ -32,12 +32,14 @@ function CallRow({ call, now, debugMode }: { call: UtilityCallRecord; now: numbe
     const status = call.status === 'success' ? 'Complete' : call.status === 'running' ? 'Running'
         : call.status === 'aborted' ? 'Stopped' : call.status === 'timeout' ? 'Timed out' : 'Failed';
     const cost = summarizeCost([call]);
-    return <li className="generation-call" data-status={call.status}>
+    const warnings = call.warnings ?? [];
+    return <li className="generation-call" data-status={call.status} data-warning={warnings.length > 0 || undefined}>
         <details>
-            <summary><span>{callName(call.label)}</span><span className="generation-duration">{duration(call.startedAt, call.settledAt ?? now)}{cost && ` · ${cost}`}</span></summary>
+            <summary><span>{callName(call.label)}{warnings.length > 0 && <span className="generation-call-warning" title={warnings.join('\n')}> ⚠</span>}</span><span className="generation-duration">{duration(call.startedAt, call.settledAt ?? now)}{cost && ` · ${cost}`}</span></summary>
             <div className="generation-call-detail">
                 <span>{status} · {call.endpointName}</span>
                 {call.errorMessage && <p>{call.errorMessage}</p>}
+                {warnings.map((warning, index) => <p key={index} className="generation-call-warning">Warning: {warning}</p>)}
                 {debugMode && !!call.sentRequests?.length && <DebugPayloadView debugPayload={{ sentRequests: call.sentRequests }} />}
             </div>
         </details>

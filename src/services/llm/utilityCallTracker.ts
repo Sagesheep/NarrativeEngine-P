@@ -18,6 +18,8 @@ export type UtilityCallRecord = {
     errorMessage?: string;
     verbose?: Record<string, unknown>;
     sentRequests?: string[];
+    /** Non-fatal problems, e.g. a reply cut off at the token cap and retried. Shown in every mode. */
+    warnings?: string[];
     costProvider?: CostProvider;
     cost?: GenerationCost;
     campaignId?: string | null;
@@ -45,6 +47,8 @@ export type UtilityCallHandle = {
     id: string;
     recordRequestBody: (body: string) => void;
     recordResponseCost: (payload: unknown) => void;
+    /** Adds a non-fatal warning to the call. Works after the call has settled too. */
+    recordWarning: (message: string) => void;
     /** Resolves when the deadline elapses without an extension. Re-armed by extend(). Never rejects. */
     deadlinePromise: Promise<void>;
     /** Push the deadline forward by ms (default 60000). No-op if already settled. */
@@ -120,6 +124,14 @@ export function startUtilityCall(
             const cost = readGenerationCost(record.costProvider, payload);
             if (!cost || !active.some(c => c.id === id)) return;
             active = active.map(c => c.id === id ? { ...c, cost } : c);
+            emit();
+        },
+        recordWarning(message) {
+            const withWarning = (c: UtilityCallRecord): UtilityCallRecord =>
+                ({ ...c, warnings: [...(c.warnings ?? []), message] });
+            if (active.some(c => c.id === id)) active = active.map(c => c.id === id ? withWarning(c) : c);
+            else if (history.some(c => c.id === id)) history = history.map(c => c.id === id ? withWarning(c) : c);
+            else return;
             emit();
         },
         recordRequestBody(body) {

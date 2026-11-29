@@ -773,6 +773,7 @@ html [data-ui="stage"] .story-journal[data-compact="true"] [data-role="system"] 
 .generation-call[data-status="error"] .generation-call-status, .generation-call[data-status="timeout"] .generation-call-status { color: var(--color-danger); }
 .generation-call-detail { padding: 6px 0; font-size: 11px; color: var(--color-text-dim); overflow-wrap: anywhere; }
 .generation-call-detail p { margin: 4px 0; }
+.generation-call-warning { color: var(--color-warning, #d9a441); }
 .generation-footnote { padding-top: 14px; border-top: 1px solid var(--color-border); }
 @media (max-width: 1099px) {
   .generation-workspace { flex-direction: column; }
