@@ -51,6 +51,14 @@ describe('DebugPayloadView — utility sections (WO2-Clock §5)', () => {
         expect(screen.queryByText('NOT SENT TO GM')).toBeNull();
     });
 
+    it('shows each response under the request it answers', () => {
+        render(<DebugPayloadView debugPayload={{ sentRequests: ['{"a":1}', '{"a":2}'], receivedResponses: [undefined, 'second reply'] }} />);
+        expect(screen.getByText('Sent request 1')).toBeTruthy();
+        expect(screen.queryByText('Response 1')).toBeNull();
+        expect(screen.getByText('Response 2')).toBeTruthy();
+        expect(screen.getByText('second reply')).toBeTruthy();
+    });
+
     it('still renders the raw JSON fallback when no sections are present', () => {
         render(<DebugPayloadView debugPayload={{ raw: { foo: 'bar' } }} />);
         expect(screen.getByText(/"foo"/)).toBeTruthy();

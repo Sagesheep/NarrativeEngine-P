@@ -11,13 +11,14 @@ import type { UtilityCallHandle } from './utilityCallTracker';
  */
 export async function llmFetch(target: string, init?: RequestInit, call?: UtilityCallHandle): Promise<Response> {
     const body = typeof init?.body === 'string' ? init.body : undefined;
+    let requestIndex = -1;
     if (call && body !== undefined) {
         const { useAppStore } = await import('../../store/useAppStore');
         if (useAppStore.getState().settings?.debugMode && !init?.signal?.aborted) {
-            call.recordRequestBody(body);
+            requestIndex = call.recordRequestBody(body);
         }
     }
-    return fetch(`${API_BASE}/llm/proxy`, {
+    const res = await fetch(`${API_BASE}/llm/proxy`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -28,4 +29,20 @@ export async function llmFetch(target: string, init?: RequestInit, call?: Utilit
         }),
         signal: init?.signal ?? undefined,
     });
+    if (call && requestIndex >= 0) {
+        // Debug mode: read a copy so the caller's own read of `res` is untouched.
+        // Kept in the in-memory call tracker only, never saved.
+        res.clone().text()
+            .then(text => call.recordResponseBody(requestIndex, prettyJson(text)))
+            .catch(() => { /* aborted mid-body: nothing to show */ });
+    }
+    return res;
+}
+
+function prettyJson(text: string): string {
+    try {
+        return JSON.stringify(JSON.parse(text), null, 2);
+    } catch {
+        return text;
+    }
 }

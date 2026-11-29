@@ -27,6 +27,8 @@ export interface DebugPayloadData {
     sections?: DebugSection[];
     raw?: unknown;
     sentRequests?: string[];
+    /** What the model sent back for sentRequests[i]. Memory only, never saved. */
+    receivedResponses?: (string | undefined)[];
 }
 
 interface DebugPayloadViewProps {
@@ -34,7 +36,7 @@ interface DebugPayloadViewProps {
 }
 
 export const DebugPayloadView: React.FC<DebugPayloadViewProps> = ({ debugPayload }) => {
-    const { sections, raw, sentRequests } = debugPayload;
+    const { sections, raw, sentRequests, receivedResponses } = debugPayload;
     const hasSections = sections && sections.length > 0;
 
     return (
@@ -46,12 +48,23 @@ export const DebugPayloadView: React.FC<DebugPayloadViewProps> = ({ debugPayload
                 )}
             </summary>
             <div className="mt-2 space-y-1 max-h-[50vh] overflow-y-auto">
-                {sentRequests?.map((body, index) => (
-                    <details key={index}>
-                        <summary className="cursor-pointer text-terminal">Sent request {index + 1}</summary>
-                        <pre className="bg-void p-2 max-h-[300px] overflow-auto whitespace-pre-wrap break-all font-mono">{body}</pre>
-                    </details>
-                ))}
+                {sentRequests?.map((body, index) => {
+                    const response = receivedResponses?.[index];
+                    return (
+                        <React.Fragment key={index}>
+                            <details>
+                                <summary className="cursor-pointer text-terminal">Sent request {index + 1}</summary>
+                                <pre className="bg-void p-2 max-h-[300px] overflow-auto whitespace-pre-wrap break-all font-mono">{body}</pre>
+                            </details>
+                            {response !== undefined && (
+                                <details>
+                                    <summary className="cursor-pointer text-ice">Response {index + 1}</summary>
+                                    <pre className="bg-void p-2 max-h-[300px] overflow-auto whitespace-pre-wrap break-words font-mono">{response}</pre>
+                                </details>
+                            )}
+                        </React.Fragment>
+                    );
+                })}
                 {hasSections ? (
                     sections.map((section, idx) => {
                         const colorClass = classificationColors[section.classification || ''] || 'text-text-dim border-border/40';

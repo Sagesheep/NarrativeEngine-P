@@ -40,7 +40,7 @@ function CallRow({ call, now, debugMode }: { call: UtilityCallRecord; now: numbe
                 <span>{status} · {call.endpointName}</span>
                 {call.errorMessage && <p>{call.errorMessage}</p>}
                 {warnings.map((warning, index) => <p key={index} className="generation-call-warning">Warning: {warning}</p>)}
-                {debugMode && !!call.sentRequests?.length && <DebugPayloadView debugPayload={{ sentRequests: call.sentRequests }} />}
+                {debugMode && !!call.sentRequests?.length && <DebugPayloadView debugPayload={{ sentRequests: call.sentRequests, receivedResponses: call.receivedResponses }} />}
             </div>
         </details>
         <span className="generation-call-status">{status}</span>

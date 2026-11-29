@@ -22,6 +22,7 @@
 import type { NPCEntry, PayloadTrace, SwipeVariant, EndpointConfig, ThinkingEffort } from '../../types';
 import { uid } from '../../utils/uid';
 import { buildPayload, sendMessage } from '../chatEngine';
+import { capDebugResponse } from '../llm/utilityCallTracker';
 import { rollEngines, rollDiceFairness, resolveManualRoll } from '../engine/engineRolls';
 import { resolveLootDrop } from '../engine/lootEngine';
 import { buildOneShotDirective } from '../oneshot/oneShotEvents';
@@ -628,16 +629,21 @@ export async function runGenerationStage(
     const stripLLMSceneHeader = (text: string): string =>
         text.replace(/^Scene\s*#\d+\s*\|?\s*/i, '');
 
+    // Debug mode only. Lives on the message in memory; campaignStore strips debugPayload on save.
     const sentRequests: string[] = [];
+    const receivedResponses: (string | undefined)[] = [];
     const { userMessageId } = ctx;
     const { updateMessageById } = callbacks;
-    const captureRequest = state.settings.debugMode && userMessageId && updateMessageById
-        ? (body: string) => {
-            sentRequests.push(body);
-            updateMessageById(userMessageId, {
-                debugPayload: { sections: ctx.payloadDebugSections, raw: payload, sentRequests: [...sentRequests] },
-            });
-        }
+    const writeDebugPayload = () => updateMessageById?.(userMessageId!, {
+        debugPayload: { sections: ctx.payloadDebugSections, raw: payload, sentRequests: [...sentRequests], receivedResponses: [...receivedResponses] },
+    });
+    const debugCapture = state.settings.debugMode && userMessageId && updateMessageById;
+    const captureRequest = debugCapture
+        ? (body: string) => { sentRequests.push(body); writeDebugPayload(); }
+        : undefined;
+    // sendMessage answers each request before the next one goes out, so the latest request owns it.
+    const captureResponse = debugCapture
+        ? (text: string) => { receivedResponses[sentRequests.length - 1] = capDebugResponse(text); writeDebugPayload(); }
         : undefined;
 
     let accumulatedContent = '';
@@ -981,7 +987,8 @@ export async function runGenerationStage(
             (state.provider as EndpointConfig).thinkingEffort as ThinkingEffort | undefined,
             'story-generation',
             undefined,
-            captureRequest
+            captureRequest,
+            captureResponse,
         );
     };
 

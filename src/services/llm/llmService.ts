@@ -36,6 +36,8 @@ export async function sendMessage(
      *  Additive — existing chat callers omit it and behave exactly as before. */
     onReasoning?: (reasoning: string) => void,
     onRequestBody?: (body: string) => void,
+    /** Debug: what came back for the request passed to onRequestBody. Pairs with it. */
+    onResponseBody?: (text: string) => void,
 ) {
     const format = getApiFormat(provider);
     const url = getChatUrl(provider, { stream: true });
@@ -55,6 +57,17 @@ export async function sendMessage(
     });
     let streamTimedOut = false;
     let streamSettled = false;
+    // Debug mode: what the model sent back, assembled from the stream. Memory only.
+    let fullText = '';
+    let reasoningContent = '';
+    let debugRequestIndex = -1;
+    let debugRequestSent = false;
+    const recordDebugResponse = (extra?: { toolCall?: { name: string; arguments: string }; error?: string }) => {
+        if (!debugRequestSent) return;
+        const text = formatDebugResponse({ text: fullText, reasoning: reasoningContent, ...extra });
+        if (onResponseBody) onResponseBody(text);
+        else trackerHandle.recordResponseBody(debugRequestIndex, text);
+    };
     trackerHandle.deadlinePromise.then(() => {
         if (streamSettled) return;
         streamTimedOut = true;
@@ -92,7 +105,8 @@ export async function sendMessage(
             const body = JSON.stringify(payload);
             if (!controller.signal.aborted) {
                 onRequestBody?.(body);
-                if (settings.debugMode && !onRequestBody) trackerHandle.recordRequestBody(body);
+                if (settings.debugMode && !onRequestBody) debugRequestIndex = trackerHandle.recordRequestBody(body);
+                debugRequestSent = !!onRequestBody || debugRequestIndex >= 0;
             }
             const res = await llmFetch(fetchUrl, {
                 method: 'POST',
@@ -105,6 +119,7 @@ export async function sendMessage(
                 const errBody = await res.text();
                 if (res.status === 429 || res.status === 503 || res.status === 529) queue.onRateLimitHit();
                 streamSettled = true;
+                recordDebugResponse({ error: `API error ${res.status}: ${errBody}` });
                 trackerHandle.settleError('error', `API error ${res.status}: ${errBody}`);
                 onError(`API error ${res.status}: ${errBody}`);
                 return;
@@ -120,8 +135,6 @@ export async function sendMessage(
 
             const decoder = new TextDecoder();
             let buffer = '';
-            let fullText = '';
-            let reasoningContent = '';
             let streamUsage: LLMUsage | undefined;
 
             let tcId = '';
@@ -260,6 +273,7 @@ export async function sendMessage(
             recordCacheUsage(label, streamUsage);
 
             streamSettled = true;
+            recordDebugResponse(tcName ? { toolCall: { name: tcName, arguments: tcArgs } } : undefined);
             if (tcName) {
                 trackerHandle.settleSuccess();
                 onDone(fullText, { id: tcId, name: tcName, arguments: tcArgs }, reasoningContent || undefined);
@@ -272,6 +286,11 @@ export async function sendMessage(
         }
     } catch (err) {
         streamSettled = true;
+        recordDebugResponse({
+            error: streamTimedOut ? 'Timed out (partial response above)'
+                : abortController?.signal.aborted || controller.signal.aborted ? 'Stopped (partial response above)'
+                : err instanceof Error ? err.message : 'Unknown network error',
+        });
         // Distinguish tracker-idle-timeout from user abort from real errors so the strip
         // shows the right terminal state (timeout vs aborted vs error).
         if (streamTimedOut) {
@@ -284,6 +303,16 @@ export async function sendMessage(
         }
         onError(err instanceof Error ? err.message : 'Unknown network error');
     }
+}
+
+/** The debug view's text for one streamed reply: reasoning, content, tool call, error. */
+export function formatDebugResponse(r: { text: string; reasoning?: string; toolCall?: { name: string; arguments: string }; error?: string }): string {
+    const parts: string[] = [];
+    if (r.reasoning) parts.push(`[reasoning]\n${r.reasoning}`);
+    if (r.text || (!r.reasoning && !r.toolCall && !r.error)) parts.push(`[content]\n${r.text || '(empty)'}`);
+    if (r.toolCall) parts.push(`[tool call] ${r.toolCall.name}\n${r.toolCall.arguments}`);
+    if (r.error) parts.push(`[error]\n${r.error}`);
+    return parts.join('\n\n');
 }
 
 export async function testConnection(provider: EndpointConfig | ProviderConfig): Promise<{ ok: boolean; detail: string }> {
