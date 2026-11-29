@@ -7,6 +7,11 @@ import {
 import { ensureConnection } from '../../../services/turn/departureComposer';
 import type { DistanceBand } from '../../location/distance';
 import type { LocationEntry } from '../../../types';
+// Activating the map re-solves the world, which takes seconds and more under
+// full-suite load, past vitest's 5 s default. Only the time limit is raised;
+// every assertion is unchanged.
+vi.setConfig({ testTimeout: 20_000 });
+
 
 /**
  * WO 6.3 — Connect on Demand. Tests the map mod's offer path and the

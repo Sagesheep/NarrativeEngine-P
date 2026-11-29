@@ -209,7 +209,7 @@ describe('World Map field — throughput gate (§11)', () => {
         // machine cannot flap it. It deliberately will NOT catch a 2x slowdown;
         // a 2x slowdown is not what shipped a 4.7-second pan.
         expect(bestSamplesPerSec).toBeGreaterThanOrEqual(1_500_000);
-    });
+    }, 20_000); // 20 batches can queue behind sibling workers under full-suite load; the speed bar above is unchanged.
 });
 
 describe('World Map solver — hardened cells survive regeneration (§11)', () => {

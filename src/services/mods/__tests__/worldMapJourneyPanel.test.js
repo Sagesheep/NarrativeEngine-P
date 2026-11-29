@@ -5,6 +5,11 @@ import {
     buildWarpField,
 } from '../../../../public/bundled-mods/worldmap/field.js';
 import { solveWorldMap } from '../../../../public/bundled-mods/worldmap/solver.js';
+// Mounting the renderer and painting the canvas takes 2-4 s here alone, and more
+// under full-suite load, past vitest's 5 s default. Only the time limit is raised;
+// every assertion is unchanged.
+vi.setConfig({ testTimeout: 20_000 });
+
 
 /**
  * The map's route panel has two states.
