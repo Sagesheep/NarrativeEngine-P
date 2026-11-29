@@ -4,6 +4,7 @@ import { getApiFormat, getChatUrl, buildChatHeaders, buildChatBody, extractConte
 import { startUtilityCall, type UtilityCallHandle } from '../services/llm/utilityCallTracker';
 import { recordCacheUsage, type LLMUsage } from '../services/llm/cacheTelemetry';
 import { llmFetch } from '../services/llm/llmFetch';
+import { getBodyMaxTokens, getLearnedOutputCap, parseOutputLimitError, rememberOutputCap, setBodyMaxTokens } from './outputTokenLimit';
 
 const MAX_RETRIES = 3;
 const DEFAULT_RETRY_DELAY_MS = 300;
@@ -117,6 +118,14 @@ async function runInner(
         fetchUrl = `${fetchUrl}${sep}key=${provider.apiKey}`;
     }
 
+    const modelName = (provider as EndpointConfig).modelName;
+    const learnedCap = getLearnedOutputCap(provider.endpoint, modelName);
+    const initialMax = getBodyMaxTokens(body);
+    if (learnedCap !== undefined && initialMax !== undefined && initialMax > learnedCap) {
+        setBodyMaxTokens(body, learnedCap);
+    }
+    let outputLimitRetried = false;
+
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
         await queue.acquireSlot(priority);
 
@@ -138,7 +147,19 @@ async function runInner(
             queue.releaseSlot();
             if (!res.ok) {
                 const errBody = await res.text();
-                throw new Error(`LLM API error ${res.status}: ${errBody} (max_tokens=${opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
+                const sentMax = getBodyMaxTokens(body);
+                const limit = !outputLimitRetried && sentMax !== undefined
+                    ? parseOutputLimitError(res.status, errBody, sentMax)
+                    : undefined;
+                if (limit !== undefined && sentMax !== undefined) {
+                    // The provider named its output cap: retry once at it and remember it.
+                    outputLimitRetried = true;
+                    rememberOutputCap(provider.endpoint, modelName, limit);
+                    setBodyMaxTokens(body, limit);
+                    console.warn(`[llmCall] ${modelName ?? provider.endpoint} caps output at ${limit} tokens (asked ${sentMax}); retrying at ${limit}.`);
+                    continue;
+                }
+                throw new Error(`LLM API error ${res.status}: ${errBody} (max_tokens=${sentMax ?? opts?.maxTokens ?? 'default'}, thinkingEffort=${resolvedEffort ?? 'default'})`);
             }
             const data = await res.json();
             call?.recordResponseCost(data);
