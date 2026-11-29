@@ -2,6 +2,7 @@
 
 import type { SceneStakes } from './character';
 import type { SceneImageAttachment } from './sceneImage';
+import type { NotebookNote } from './gamecontext';
 
 /** Swipe Generation v1 — a single generated variant of the latest GM reply.
  *  Lives on the latest assistant ChatMessage.swipeSet while the turn is
@@ -71,6 +72,10 @@ export type ChatMessage = {
     relationshipStances?: RelationshipStance[];
     combatBeat?: { sessionId: string; fromSeq: number; toSeq: number; block?: string; directive?: string; failed?: boolean };
     combatParley?: { sessionId: string; attemptId: string; part: 'line' | 'reply' };
+    /** The scene notebook as it was before this GM turn edited it. Set only on GM
+     *  messages whose turn changed the notebook. Deleting, rewinding or regenerating
+     *  the turn restores it (`rollbackNotebook`), so its notes do not outlive it. */
+    notebookBefore?: NotebookNote[];
 };
 
 export type Campaign = {

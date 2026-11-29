@@ -4,6 +4,7 @@ import { debouncedSaveCampaignState, debouncedSaveDivergenceRegister, getActiveC
 import { emitCoreEvent } from '../../services/mods/events';
 import { uid } from '../../utils/uid';
 import { countTokens } from '../../services/infrastructure/tokenizer';
+import { rollbackNotebook } from '../../services/turn/notebookRollback';
 
 const PINNED_EXCERPTS_TOKEN_CAP = 3000;
 
@@ -454,6 +455,9 @@ export const createChatSlice: StateCreator<ChatDeps, [], [], ChatSlice> = (set) 
         set((s) => {
             const msgs = s.messages.filter(m => m.id !== id);
             debouncedSaveCampaignState();
+            // Take back the scene-notebook edits of the deleted turn.
+            const rolled = rollbackNotebook(s.messages, new Set([id]), s.context.notebook ?? []);
+            if (rolled) return { messages: rolled.survivors, context: { ...s.context, notebook: rolled.notebook } } as Partial<ChatDeps>;
             return { messages: msgs };
         });
         // Phase 3.2 / `EVENTS.md` §6.7 — one of the app's only two deletion
@@ -472,6 +476,9 @@ export const createChatSlice: StateCreator<ChatDeps, [], [], ChatSlice> = (set) 
             const msgs = s.messages.slice(0, index);
             removedIds = s.messages.slice(index).map(m => m.id);
             debouncedSaveCampaignState();
+            // Rewind/regenerate: put the scene notebook back to before the removed turns.
+            const rolled = rollbackNotebook(s.messages, new Set(removedIds), s.context.notebook ?? []);
+            if (rolled) return { messages: rolled.survivors, context: { ...s.context, notebook: rolled.notebook } } as Partial<ChatDeps>;
             return { messages: msgs };
         });
         // `messageIds` is an array so the whole removed tail is **one** emit,

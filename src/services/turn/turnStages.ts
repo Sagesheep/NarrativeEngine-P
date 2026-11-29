@@ -643,6 +643,7 @@ export async function runGenerationStage(
     let accumulatedContent = '';
     const armed = state.armedRoll;
     let abilityProposed = false;
+    let notebookStamped = false;
 
     const executeTurn = async (currentPayload: any[], toolCallCount = 0, apiRetryCount = 0, existingMsgId?: string) => {
         if (abortController.signal.aborted) return;
@@ -700,7 +701,10 @@ export async function runGenerationStage(
                     }
 
                     const engineText = stripLLMSceneHeader(finalText);
-                    const dispatchResult = await toolHandler({ arguments: toolCall.arguments, loreChunks, notebook: state.context.notebook, diceSystem: context.diceSystem, npcLedger: state.npcLedger, abilityLimits: abilityLimitsOf(context), abilityAlreadyProposed: abilityProposed, campaignId: state.activeCampaignId, archiveIndex: state.archiveIndex });
+                    // Read the notebook live: `state.context` is the turn-start copy, so a
+                    // second notebook call in one turn would otherwise drop the first one's edits.
+                    const notebookNow = state.getFreshContext?.().notebook ?? state.context.notebook;
+                    const dispatchResult = await toolHandler({ arguments: toolCall.arguments, loreChunks, notebook: notebookNow, diceSystem: context.diceSystem, npcLedger: state.npcLedger, abilityLimits: abilityLimitsOf(context), abilityAlreadyProposed: abilityProposed, campaignId: state.activeCampaignId, archiveIndex: state.archiveIndex });
                     if (dispatchResult.accumulation === 'overwrite') {
                         accumulatedContent = engineText;
                     } else {
@@ -730,6 +734,12 @@ export async function runGenerationStage(
                         genDeps.pushToolTrace(toolName, toolCall.arguments, dispatchResult.toolResult);
                     }
                     if (dispatchResult.contextPatch) {
+                        // Stamp the pre-turn notebook on the GM message once, so deleting or
+                        // rewinding this turn can take its notes back out (rollbackNotebook).
+                        if (dispatchResult.contextPatch.notebook && !notebookStamped) {
+                            notebookStamped = true;
+                            callbacks.updateLastAssistantMessage({ notebookBefore: (notebookNow ?? []).map(n => ({ ...n })) });
+                        }
                         callbacks.updateContext(dispatchResult.contextPatch);
                     }
                     if (dispatchResult.proposal) {
