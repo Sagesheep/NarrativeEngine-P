@@ -13,10 +13,17 @@ const EMPTY_GLOSSARY: GlossaryEntry[] = [];
 /**
  * A line like `[**Marlow**]: "Brant."` has the shape of a Markdown link
  * reference definition, which the parser consumes and never renders, so the
- * line vanished. Story text never means one: escape the opening bracket so the
- * line renders as text. Lines inside fenced code blocks are left alone.
+ * line vanished. Story text almost never means one: escape the opening bracket
+ * so the line renders as text. A definition whose label the message actually
+ * uses as a reference link (`[text][label]` or `[label][]`) is kept, so real
+ * reference links still resolve. Lines inside fenced code blocks are left alone.
  */
+const normalizeLabel = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+
 export function escapeLinkDefinitions(text: string): string {
+    const referenced = new Set<string>();
+    for (const m of text.matchAll(/\]\[([^\]]*)\]/g)) referenced.add(normalizeLabel(m[1]));
+    for (const m of text.matchAll(/\[([^\]]+)\]\[\]/g)) referenced.add(normalizeLabel(m[1]));
     let fence: string | null = null;
     return text.split('\n').map(line => {
         const open = /^ {0,3}(`{3,}|~{3,})/.exec(line);
@@ -26,7 +33,8 @@ export function escapeLinkDefinitions(text: string): string {
             return line;
         }
         if (fence) return line;
-        return line.replace(/^((?: {0,3}>)*[ \t]{0,3})\[(?=[^\]]*\]:)/, '$1\\[');
+        return line.replace(/^((?: {0,3}>)*[ \t]{0,3})\[(?=([^\]]*)\]:)/, (whole, lead: string, label: string) =>
+            referenced.has(normalizeLabel(label)) ? whole : `${lead}\\[`);
     }).join('\n');
 }
 

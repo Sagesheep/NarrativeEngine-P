@@ -14,6 +14,7 @@ vi.mock('../../../services/llm/apiClient', () => ({
         archive: { getIndex: mocks.getIndex, patchEvents: mocks.patchEvents, fetchScenes: mocks.fetchScenes },
         chapters: { list: vi.fn().mockResolvedValue([]), refitPreview: vi.fn().mockResolvedValue(undefined) },
         timeline: { get: vi.fn().mockResolvedValue([]) },
+        books: { list: vi.fn().mockResolvedValue([]) },
     },
 }));
 vi.mock('../../../services/archive-memory/sceneEventExtractor', () => ({ analyzeScene: mocks.analyzeScene }));
