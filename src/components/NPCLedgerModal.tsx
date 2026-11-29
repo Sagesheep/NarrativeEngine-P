@@ -2,7 +2,18 @@ import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { X, Plus, Users, LayoutGrid, List, CheckSquare, Upload, Download, BookOpen, Trash2, Search, ArrowDownAZ, ArrowUpZA, Sparkles, Images } from './icons/narrativeIcons';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
-import { updateExistingNPCs } from '../services/chatEngine';
+import { api } from '../services/llm/apiClient';
+import { isFactActive } from '../services/campaign-state/divergenceRegister';
+import {
+    buildAcceptedPatch,
+    findUpdateSceneIds,
+    gatherCanonLore,
+    gatherUpdateEvidence,
+    pickDivergence,
+    proposeCanonUpdate,
+    proposeRequestedUpdate,
+    type UpdateProposal,
+} from '../services/npc/npcRequestedUpdate';
 import { parseNPCsFromLore } from '../services/lore/loreNPCParser';
 import type { NPCEntry } from '../types';
 import { toast } from './Toast';
@@ -25,6 +36,7 @@ import type { STCard } from '../services/import/stCardTypes';
 import { NPCListView } from './npc-ledger/NPCListView';
 import { NPCGalleryView } from './npc-ledger/NPCGalleryView';
 import { NPCEditForm } from './npc-ledger/NPCEditForm';
+import { NPCUpdateRequestModal, type UpdateRun } from './npc-ledger/NPCUpdateRequestModal';
 import { NPCSuggestionsPanel } from './npc-ledger/NPCSuggestionsPanel';
 import { NPCReviewModal } from './NPCReviewModal';
 import { ImportChoiceDialog } from './npc-ledger/ImportChoiceDialog';
@@ -90,7 +102,7 @@ export function NPCLedgerModal() {
     const [isEditing, setIsEditing] = useState(false);
 
     const [viewMode, setViewMode] = useState<'list' | 'gallery'>('gallery');
-    const [isAIUpdating, setIsAIUpdating] = useState(false);
+    const [updateTarget, setUpdateTarget] = useState<{ id: string; campaignId: string | null } | null>(null);
 
     const [selectMode, setSelectMode] = useState(false);
     const [checkedIds, setCheckedIds] = useState<Set<string>>(new Set());
@@ -148,16 +160,17 @@ export function NPCLedgerModal() {
         setAdaptPhase('idle');
         setAdaptProgress(null);
         setAdaptResults([]);
+        setUpdateTarget(null);
         toggleNPCLedger();
     }, [toggleNPCLedger]);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && npcLedgerOpen) closeLedger();
+            if (e.key === 'Escape' && npcLedgerOpen && !updateTarget) closeLedger();
         };
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [npcLedgerOpen, closeLedger]);
+    }, [npcLedgerOpen, closeLedger, updateTarget]);
 
     // Elapsed seconds while a pass is in flight. Mirrors the wizard's timer: the
     // interval owns the ticking, so nothing sets state in the effect body (the
@@ -559,25 +572,64 @@ export function NPCLedgerModal() {
     };
     const handlePopulateImages = () => portraits.populateAll(npcLedger, selectedId, (patch) => setForm(prev => ({ ...prev, ...patch })));
 
-    const handleAIUpdate = async () => {
-        if (!selectedId || !form.name) return;
+    const getUpdateNpc = () => {
         const state = useAppStore.getState();
-        const provider = state.getActiveStoryEndpoint();
-        if (!provider) { alert('Story AI endpoint is not configured.'); return; }
-        const npc = npcLedger.find(n => n.id === selectedId);
-        if (!npc) return;
-        setIsAIUpdating(true);
-        try {
-            await updateExistingNPCs(provider, state.messages, [npc], (id, patch) => {
-                updateNPC(id, patch);
-                setForm(prev => ({ ...prev, ...patch }));
-            });
-        } catch (err: unknown) {
-            console.error('[NPC Manual AI Update] Error:', err);
-            toast.error('AI update failed for this NPC');
-        } finally {
-            setIsAIUpdating(false);
+        if (!updateTarget || state.activeCampaignId !== updateTarget.campaignId) {
+            throw new Error('The campaign changed. Open AI Update again from the current ledger.');
         }
+        const npc = state.npcLedger.find(entry => entry.id === updateTarget.id);
+        if (!npc) throw new Error('The character is no longer in the ledger.');
+        return { state, npc };
+    };
+
+    const handleProposeUpdate = async ({ request, mode, strong }: UpdateRun) => {
+        const { state, npc } = getUpdateNpc();
+        const providers = strong
+            ? [state.getActiveStoryEndpoint()]
+            : [state.getActiveSummarizerEndpoint(), state.getActiveUtilityEndpoint(), state.getActiveStoryEndpoint()];
+        const provider = providers.find(endpoint => endpoint?.endpoint && endpoint.modelName);
+        if (!provider) throw new Error(strong ? 'Configure Story AI to use Strong.' : 'No AI endpoint is configured.');
+
+        const register = state.divergenceRegister;
+        const facts = register.entries
+            .filter(entry => entry.enabled !== false && isFactActive(entry) && (
+                entry.pinned || (
+                    register.chapterToggles[entry.chapterId] !== false
+                    && register.categoryToggles[entry.chapterId]?.[entry.category] !== false
+                )
+            ))
+            .map(entry => `${entry.text} [#${entry.sceneRef}]`);
+        const matureMode = state.settings.matureMode;
+        if (mode === 'canon') {
+            return proposeCanonUpdate(provider, npc, request, {
+                ...gatherCanonLore(npc, state.loreChunks),
+                divergence: pickDivergence(npc, facts),
+            }, matureMode);
+        }
+
+        const scenes: Awaited<ReturnType<typeof api.archive.fetchScenes>> = [];
+        const campaignId = state.activeCampaignId;
+        let semanticSceneIds: string[] | undefined;
+        if (campaignId && request.trim()) {
+            const semanticSearch = findUpdateSceneIds(campaignId, npc.name, request);
+            const ids = state.archiveIndex.map(entry => entry.sceneId);
+            for (let offset = 0; offset < ids.length; offset += 200) {
+                getUpdateNpc();
+                scenes.push(...await api.archive.fetchScenes(campaignId, ids.slice(offset, offset + 200)));
+            }
+            semanticSceneIds = await semanticSearch;
+        }
+        getUpdateNpc();
+        const evidence = gatherUpdateEvidence({ npc, request, scenes, semanticSceneIds, facts, recentMessages: state.messages });
+        return proposeRequestedUpdate(provider, npc, request, evidence, matureMode);
+    };
+
+    const handleApplyUpdate = (accepted: UpdateProposal[]) => {
+        const { state, npc } = getUpdateNpc();
+        const patch = buildAcceptedPatch(npc, accepted, state.context.agencyTick ?? 0);
+        updateNPC(npc.id, patch);
+        setForm(previous => previous.id === npc.id ? { ...previous, ...patch } : previous);
+        setUpdateTarget(null);
     };
 
     const handleCancelEdit = () => {
@@ -777,19 +829,31 @@ export function NPCLedgerModal() {
                         setForm={setForm}
                         selectedId={selectedId}
                         isEditing={isEditing}
-                        isAIUpdating={isAIUpdating}
+                        isAIUpdating={updateTarget !== null}
                         isGeneratingImage={portraits.isGeneratingImage}
                         onEdit={() => setIsEditing(true)}
                         onSave={handleSave}
                         onCancel={handleCancelEdit}
                         onDelete={handleDelete}
-                        onAIUpdate={handleAIUpdate}
+                        onAIUpdate={() => {
+                            if (selectedId) {
+                                setUpdateTarget({ id: selectedId, campaignId: useAppStore.getState().activeCampaignId });
+                            }
+                        }}
                         onGeneratePortrait={handleGeneratePortrait}
                         onUploadPortrait={handleUploadPortrait}
                         onRemovePortrait={handleRemovePortrait}
                     />
                 </div>
             </div>
+            {updateTarget && (
+                <NPCUpdateRequestModal
+                    npc={form}
+                    onPropose={handleProposeUpdate}
+                    onApply={handleApplyUpdate}
+                    onClose={() => setUpdateTarget(null)}
+                />
+            )}
             <NPCReviewModal
                 open={review.reviewOpen}
                 running={review.reviewRunning}

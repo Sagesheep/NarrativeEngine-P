@@ -153,7 +153,7 @@ export function NPCEditForm({
                         <button
                             onClick={onAIUpdate}
                             disabled={isAIUpdating || !selectedId}
-                            title="Ask AI to update this NPC based on recent chat history"
+                            title="Review AI-proposed changes from campaign history or canon"
                             className="flex items-center gap-1.5 bg-void border border-terminal/30 px-3 py-1.5 text-xs text-terminal hover:border-terminal uppercase tracking-widest transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                             {isAIUpdating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
