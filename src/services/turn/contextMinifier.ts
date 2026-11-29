@@ -9,6 +9,7 @@
  */
 
 import type { LoreChunk, NPCEntry, InventoryItem, InventoryItemCategory, CharacterProfile } from '../../types';
+import { ammoFits, formatRounds } from '../../types';
 import { clipLine, NPC_FIELD_FLOORS, type NpcFieldLimits } from '../npc/npcFieldLimits';
 
 /**
@@ -167,10 +168,11 @@ export function minifyNPCBlock(npcs: NPCEntry[]): string {
     return `[NPC_CTX]\n${lines}\n[/NPC_CTX]`;
 }
 
-const CATEGORY_ORDER: InventoryItemCategory[] = ['equipped', 'weapon', 'armor', 'consumable', 'key', 'currency', 'misc'];
+const CATEGORY_ORDER: InventoryItemCategory[] = ['equipped', 'weapon', 'firearm', 'ammo', 'armor', 'consumable', 'medical', 'tool', 'parts', 'vehicle', 'key', 'currency', 'misc'];
 
 const CATEGORY_LABELS: Record<string, string> = {
-    equipped: 'EQP', weapon: 'WPN', armor: 'ARM', consumable: 'CON', key: 'KEY', currency: 'CR', misc: 'MSC',
+    equipped: 'EQP', weapon: 'WPN', firearm: 'GUN', ammo: 'AMO', armor: 'ARM', consumable: 'CON', medical: 'MED',
+    tool: 'TOL', parts: 'PRT', vehicle: 'VEH', key: 'KEY', currency: 'CR', misc: 'MSC',
 };
 
 function groupByCategory(items: InventoryItem[]): Map<string, InventoryItem[]> {
@@ -192,6 +194,9 @@ export function buildInventoryIndex(items: InventoryItem[]): string {
         if (!group || group.length === 0) continue;
         const entries = group.map(i => {
             let s = i.qty > 1 ? `${i.name} (x${i.qty})` : i.name;
+            const rounds = formatRounds(i);
+            if (rounds) s += ` [${rounds}]`;
+            else if (i.category === 'ammo' && i.ammoType) s += ` [${i.ammoType}]`;
             if (i.locationTag && i.locationTag !== 'inventory') s += ` [at: ${i.locationTag}]`;
             if (i.keywords.length > 0) s += ` (${i.keywords.slice(0, 4).join(',')})`;
             return s;
@@ -227,18 +232,28 @@ export function minifySelectedInventory(
     const selectedSet = new Set(selectedCategories);
     const grouped = groupByCategory(items);
     const blocks: string[] = [];
+    const shown = new Set<string>();
+    const fmt = (i: InventoryItem) => {
+        let s = i.qty > 1 ? `${i.name}(x${i.qty})` : i.name;
+        const rounds = formatRounds(i);
+        if (rounds) s += `[${rounds}]`;
+        else if (i.category === 'ammo' && i.ammoType) s += `[${i.ammoType}]`;
+        if (i.locationTag && i.locationTag !== 'inventory') s += `[at:${i.locationTag}]`;
+        return s;
+    };
     for (const cat of CATEGORY_ORDER) {
         if (!selectedSet.has(cat)) continue;
         const group = grouped.get(cat);
         if (!group || group.length === 0) continue;
         const tag = CATEGORY_LABELS[cat] || cat.toUpperCase().slice(0, 3);
-        const entries = group.map(i => {
-            let s = i.qty > 1 ? `${i.name}(x${i.qty})` : i.name;
-            if (i.locationTag && i.locationTag !== 'inventory') s += `[at:${i.locationTag}]`;
-            return s;
-        }).join(', ');
-        blocks.push(`[${tag}] ${entries}`);
+        group.forEach(i => shown.add(i.id));
+        blocks.push(`[${tag}] ${group.map(fmt).join(', ')}`);
     }
+    // A gun the GM can see brings its ammo along, so "is there anything left
+    // to reload with?" never depends on Ammo being picked this turn.
+    const shownGuns = items.filter(i => shown.has(i.id) && i.category === 'firearm');
+    const extraAmmo = items.filter(a => !shown.has(a.id) && shownGuns.some(g => ammoFits(g, a)));
+    if (extraAmmo.length > 0) blocks.push(`[${CATEGORY_LABELS.ammo}] ${extraAmmo.map(fmt).join(', ')}`);
     return blocks.join('\n');
 }
 

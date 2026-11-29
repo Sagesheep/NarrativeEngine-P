@@ -3,7 +3,7 @@ import { useAppStore } from '../../../store/useAppStore';
 import { scanInventory } from '../../../services/inventoryParser';
 import { toast } from '../../Toast';
 import type { EndpointConfig, ProviderConfig, InventoryItemCategory, InventoryItem } from '../../../types';
-import { normalizeInventoryItem } from '../../../types';
+import { normalizeInventoryItem, INVENTORY_ITEM_CATEGORIES, INVENTORY_CATEGORY_LABELS } from '../../../types';
 import { isItemInSignatureKit } from '../../../utils/signatureKitMatch';
 import { searchInventory } from '../../../utils/inventorySearch';
 import { Trash2 } from '../../icons/narrativeIcons';
@@ -12,23 +12,92 @@ import { Trash2 } from '../../icons/narrativeIcons';
 // CharacterLedgerModal, which imports this file.
 type LedgerTab = 'sheet' | 'record' | 'inventory' | 'stats';
 
-const ALL_CATS: (InventoryItemCategory | 'all' | 'equipped')[] = ['all', 'equipped', 'weapon', 'armor', 'consumable', 'currency', 'key', 'misc'];
-const DISPLAY_LABEL: Record<string, string> = {
-    all: 'All',
-    equipped: 'Equipped',
-    weapon: 'Weapon',
-    armor: 'Armor',
-    consumable: 'Consumable',
-    currency: 'Currency',
-    key: 'Key',
-    misc: 'Misc',
-};
+const ALL_CATS: (InventoryItemCategory | 'all' | 'equipped')[] = ['all', 'equipped', ...INVENTORY_ITEM_CATEGORIES];
+const DISPLAY_LABEL: Record<string, string> = { all: 'All', ...INVENTORY_CATEGORY_LABELS };
 
 function SceneTag({ lastScene }: { lastScene: string }) {
     if (!lastScene || lastScene === 'Never') {
         return <span className="text-text-dim/40">Never updated</span>;
     }
     return <span className="text-terminal/70">Last updated: Scene #{lastScene}</span>;
+}
+
+/** Blank input means "not tracked"; otherwise a whole number of at least 0. */
+function parseCount(text: string): number | undefined {
+    if (text.trim() === '') return undefined;
+    const n = Math.floor(Number(text));
+    return Number.isFinite(n) ? Math.max(0, n) : undefined;
+}
+
+/**
+ * Firearm: ammo type, rounds loaded and magazine size, plus Fire / Reload
+ * shortcuts. Ammo: just its type, which is how a gun finds its ammo.
+ */
+function RoundsEditor({ it, onUpdate }: { it: InventoryItem; onUpdate: (id: string, patch: Partial<InventoryItem>) => void }) {
+    const gun = it.category === 'firearm';
+    const input = 'bg-void border border-border/30 rounded text-[10px] px-1 outline-none focus:border-terminal';
+    return (
+        <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-[9px] text-text-dim/50 w-14">Ammo Type</span>
+            <input
+                className={`${input} w-28`}
+                placeholder="e.g. 9mm, 12 gauge"
+                title={gun ? 'What this gun fires. Ammo items with the same type are shown to the GM with it.' : 'Give the gun that uses this the same type.'}
+                value={it.ammoType ?? ''}
+                onChange={(e) => onUpdate(it.id, { ammoType: e.target.value || undefined })}
+            />
+            {gun && (
+                <>
+                    <span className="text-[9px] text-text-dim/50">Loaded</span>
+                    <input
+                        className={`${input} w-12`}
+                        type="number"
+                        min={0}
+                        max={it.capacity}
+                        placeholder="-"
+                        value={it.loaded ?? ''}
+                        onChange={(e) => {
+                            const n = parseCount(e.target.value);
+                            onUpdate(it.id, { loaded: n !== undefined && it.capacity !== undefined ? Math.min(n, it.capacity) : n });
+                        }}
+                    />
+                    <span className="text-[9px] text-text-dim/50">of</span>
+                    <input
+                        className={`${input} w-12`}
+                        type="number"
+                        min={1}
+                        placeholder="cap"
+                        title="Rounds a full magazine, cylinder or cell holds"
+                        value={it.capacity ?? ''}
+                        onChange={(e) => {
+                            const n = parseCount(e.target.value);
+                            const capacity = n ? n : undefined;
+                            onUpdate(it.id, {
+                                capacity,
+                                ...(capacity !== undefined && typeof it.loaded === 'number' && it.loaded > capacity ? { loaded: capacity } : {}),
+                            });
+                        }}
+                    />
+                    <button
+                        className="text-[9px] px-1.5 border border-border/40 rounded text-text-dim hover:text-text-primary disabled:opacity-30"
+                        disabled={!it.loaded}
+                        onClick={() => onUpdate(it.id, { loaded: Math.max(0, (it.loaded ?? 0) - 1) })}
+                        title="Fire one round"
+                    >
+                        -1
+                    </button>
+                    <button
+                        className="text-[9px] px-1.5 border border-border/40 rounded text-text-dim hover:text-text-primary disabled:opacity-30"
+                        disabled={it.capacity === undefined}
+                        onClick={() => onUpdate(it.id, { loaded: it.capacity })}
+                        title="Refill to capacity. Does not take rounds from your ammo items."
+                    >
+                        Reload
+                    </button>
+                </>
+            )}
+        </div>
+    );
 }
 
 function InventoryRow({
@@ -96,6 +165,14 @@ function InventoryRow({
                 <span className="text-[8px] px-1 rounded bg-void border border-border/40 text-text-dim/70 shrink-0 max-w-[80px] truncate" title={`Location: ${it.locationTag || 'inventory'}`}>
                     {it.locationTag || 'inventory'}
                 </span>
+                {it.category === 'firearm' && typeof it.loaded === 'number' && (
+                    <span
+                        className={`text-[8px] px-1 rounded border shrink-0 font-mono ${it.loaded === 0 ? 'border-danger/60 text-danger' : 'border-border/40 text-text-dim/80'}`}
+                        title={`Rounds loaded${it.ammoType ? ` (${it.ammoType})` : ''}. Edit in the row's details.`}
+                    >
+                        {typeof it.capacity === 'number' ? `${it.loaded}/${it.capacity}` : `${it.loaded} rnd`}
+                    </span>
+                )}
                 <input
                     className="w-8 bg-transparent outline-none text-text-primary text-center"
                     type="number"
@@ -108,8 +185,8 @@ function InventoryRow({
                     value={it.category}
                     onChange={(e) => onUpdate(it.id, { category: e.target.value as InventoryItemCategory })}
                 >
-                    {(['weapon', 'armor', 'consumable', 'currency', 'key', 'misc'] as InventoryItemCategory[]).map((c) => (
-                        <option key={c} value={c}>{c[0].toUpperCase()}{c.slice(1)}</option>
+                    {INVENTORY_ITEM_CATEGORIES.map((c) => (
+                        <option key={c} value={c}>{INVENTORY_CATEGORY_LABELS[c]}</option>
                     ))}
                 </select>
                 {!selectMode && (
@@ -125,6 +202,9 @@ function InventoryRow({
             </div>
             {expanded && (
                 <div className="px-2 pb-2 space-y-1 border-t border-border/20 pt-1">
+                    {(it.category === 'firearm' || it.category === 'ammo') && (
+                        <RoundsEditor it={it} onUpdate={onUpdate} />
+                    )}
                     <div className="flex items-center gap-2">
                         <span className="text-[9px] text-text-dim/50 w-14">Location Tag</span>
                         <input

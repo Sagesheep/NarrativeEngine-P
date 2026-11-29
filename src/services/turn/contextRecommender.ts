@@ -8,6 +8,7 @@
  * Falls back silently on any error (caller handles fallback to substring scan).
  */
 
+import { INVENTORY_ITEM_CATEGORIES } from '../../types';
 import type { EndpointConfig, NPCEntry, LoreChunk, ChatMessage, ArchiveChapter, InventoryItem, CharacterProfile, InventoryItemCategory } from '../../types';
 import { llmCall } from '../../utils/llmCall';
 import { AI_CALL_TIMEOUT_MS } from '../llm/timeouts';
@@ -137,7 +138,7 @@ export async function recommendContext(
         throw new Error('No valid JSON in recommender response');
     }
 
-    const validCats = new Set(['equipped', 'weapon', 'armor', 'consumable', 'key', 'currency', 'misc']);
+    const validCats = new Set<string>(['equipped', ...INVENTORY_ITEM_CATEGORIES]);
     const validFields = new Set(['name', 'race', 'class', 'level', 'hp', 'mp', 'stats', 'skills', 'abilities', 'traits', 'notes']);
 
     const result: RecommenderResult = {

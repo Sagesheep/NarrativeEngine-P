@@ -195,7 +195,7 @@ function defaultDiceFor(diceSystem: DiceSystemConfig | null | undefined, categor
     return faces.size === 1 ? `1d${cats[0].die.faces}` : null;
 }
 
-import { normalizeLocationTag } from '../../types';
+import { normalizeLocationTag, INVENTORY_ITEM_CATEGORIES } from '../../types';
 
 const PROPOSE_INVENTORY_TOOL = {
     type: 'function' as const,
@@ -208,10 +208,13 @@ const PROPOSE_INVENTORY_TOOL = {
             properties: {
                 name:            { type: 'string' as const, description: 'Item name.' },
                 op:              { type: 'string' as const, enum: ['grant', 'remove', 'equip', 'relocate'], description: "Operation. Default 'grant'." },
-                kind:            { type: 'string' as const, enum: ['weapon', 'armor', 'consumable', 'misc'], description: "Item kind. Default 'misc'." },
+                kind:            { type: 'string' as const, enum: [...INVENTORY_ITEM_CATEGORIES], description: "Item kind. weapon = melee/thrown/bows; firearm = guns and anything fed by magazines or cells; ammo = rounds, magazines, arrows, cells; medical = bandages, medkits, stims; parts = salvage and crafting materials; vehicle = cars, bikes, mounts, boats; key = keys, passes, quest items. Default 'misc'." },
+                qty:             { type: 'integer' as const, description: 'How many (rounds of ammo, bandages, coins...). Default 1.' },
+                ammoType:        { type: 'string' as const, description: 'Firearm: the ammo it fires. Ammo: what it is. Use the same short name for both, e.g. "9mm", "12 gauge", "energy cell".' },
+                capacity:        { type: 'integer' as const, description: 'Firearm only: rounds a full magazine/cylinder holds. A granted firearm starts loaded to this.' },
                 quality:         { type: 'string' as const, enum: ['common', 'uncommon', 'rare', 'epic', 'legendary'], description: "Rarity/quality tier. Default 'common'." },
-                scalingStat:     { type: 'string' as const, enum: ['STR', 'DEX', 'INT', 'WIS', 'CHA'], description: "Ability a weapon scales with. Default 'STR'." },
-                range:           { type: 'string' as const, enum: ['Close', 'Reach', 'Ranged'], description: "Weapon range. Default 'Close'." },
+                scalingStat:     { type: 'string' as const, enum: ['STR', 'DEX', 'INT', 'WIS', 'CHA'], description: "Ability a weapon scales with. Default 'STR' (firearms 'DEX')." },
+                range:           { type: 'string' as const, enum: ['Close', 'Reach', 'Ranged'], description: "Weapon range. Default 'Close' (firearms 'Ranged')." },
                 properties:      { type: 'array' as const, items: { type: 'string' as const }, description: 'Flavor tags, e.g. ["fire","heavy"].' },
                 equip:           { type: 'boolean' as const, description: 'Equip on confirm (weapons/armor). Default false.' },
                 description:     { type: 'string' as const, description: 'Short flavor text.' },
@@ -535,7 +538,7 @@ export function handleNotebookTool(
 }
 
 const VALID_OPS = new Set<string>(['grant', 'remove', 'equip', 'relocate']);
-const VALID_KINDS = new Set<string>(['weapon', 'armor', 'consumable', 'misc']);
+const VALID_KINDS = new Set<string>(INVENTORY_ITEM_CATEGORIES);
 const VALID_QUALITIES = new Set<string>(['common', 'uncommon', 'rare', 'epic', 'legendary']);
 const VALID_SCALING_STATS = new Set<string>(['STR', 'DEX', 'INT', 'WIS', 'CHA']);
 const VALID_RANGES = new Set<string>(['Close', 'Reach', 'Ranged']);
@@ -565,10 +568,17 @@ export function handleProposeInventoryTool(
     const quality: InventoryProposal['quality'] = VALID_QUALITIES.has(rawQuality) ? (rawQuality as InventoryProposal['quality']) : 'common';
 
     const rawScalingStat = typeof args.scalingStat === 'string' ? args.scalingStat : '';
-    const scalingStat: InventoryProposal['scalingStat'] = VALID_SCALING_STATS.has(rawScalingStat) ? (rawScalingStat as InventoryProposal['scalingStat']) : 'STR';
+    const scalingStat: InventoryProposal['scalingStat'] = VALID_SCALING_STATS.has(rawScalingStat) ? (rawScalingStat as InventoryProposal['scalingStat']) : (kind === 'firearm' ? 'DEX' : 'STR');
 
     const rawRange = typeof args.range === 'string' ? args.range : '';
-    const range: InventoryProposal['range'] = VALID_RANGES.has(rawRange) ? (rawRange as InventoryProposal['range']) : 'Close';
+    const range: InventoryProposal['range'] = VALID_RANGES.has(rawRange) ? (rawRange as InventoryProposal['range']) : (kind === 'firearm' ? 'Ranged' : 'Close');
+
+    const posInt = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 1 ? Math.floor(v) : undefined);
+    const qty = posInt(args.qty);
+    const capacity = kind === 'firearm' ? posInt(args.capacity) : undefined;
+    const ammoType = (kind === 'firearm' || kind === 'ammo') && typeof args.ammoType === 'string' && args.ammoType.trim()
+        ? args.ammoType.trim()
+        : undefined;
 
     let properties: string[] = [];
     if (Array.isArray(args.properties)) {
@@ -588,7 +598,10 @@ export function handleProposeInventoryTool(
 
     const proposal: InventoryProposal = {
         name, op, kind, quality, scalingStat, range, properties, equip, description,
-        fromLocationTag, locationTag
+        fromLocationTag, locationTag,
+        ...(qty !== undefined ? { qty } : {}),
+        ...(ammoType ? { ammoType } : {}),
+        ...(capacity !== undefined ? { capacity } : {}),
     };
 
     return {

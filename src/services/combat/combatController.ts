@@ -10,7 +10,7 @@ import { ratingToIndexImportance } from '../archive-memory/importanceRater';
 import { toast } from '../../components/Toast';
 import { uid } from '../../utils/uid';
 import { t } from '../../i18n';
-import { COMBAT_FLOURISH_MAX, normalizeCombatConfig, normalizeSpellbook } from '../../types';
+import { COMBAT_FLOURISH_MAX, isWeaponCategory, normalizeCombatConfig, normalizeSpellbook } from '../../types';
 import type {
     CharacterProfile, ChatMessage, CombatAction, CombatFallen, CombatNarrationCadence, CombatEvent, CombatPartyControl,
     CombatProposal, CombatSession, CombatState, Combatant, FateRecord, GameContext, InventoryItem, NPCEntry, ParleyRecord,
@@ -61,7 +61,7 @@ export function cancelRoundHook(reason: string): void {
 }
 
 export function equippedWeapon(items: readonly InventoryItem[] | undefined): InventoryItem | undefined {
-    return (items ?? []).find(i => i.equipped && i.category === 'weapon');
+    return (items ?? []).find(i => i.equipped && isWeaponCategory(i.category));
 }
 
 export function weaponRange(range: InventoryItem['range']): AttackRange | undefined {
@@ -71,12 +71,17 @@ export function weaponRange(range: InventoryItem['range']): AttackRange | undefi
     return undefined;
 }
 
+/** The item's set range; a firearm with none set still shoots, so it is ranged. */
+function rangeOf(item: InventoryItem): AttackRange | undefined {
+    return weaponRange(item.range) ?? (item.category === 'firearm' ? 'ranged' : undefined);
+}
+
 const THROWABLE_KEYWORDS: readonly string[] = ['throwable', 'throwing', 'thrown'];
 
 export function carriedItemsFor(items: readonly InventoryItem[] | undefined): PcCarriedInput[] {
     const out: PcCarriedInput[] = [];
     for (const item of items ?? []) {
-        const weapon = item.category === 'weapon';
+        const weapon = isWeaponCategory(item.category);
         const throwable = !weapon && (item.keywords ?? []).some(k => THROWABLE_KEYWORDS.includes(k.trim().toLowerCase()));
         if (!weapon && !throwable) continue;
         out.push({
@@ -119,7 +124,7 @@ export function buildPcInput(store: Pick<Store, 'context' | 'inventoryItems'>): 
                 name: weapon.name,
                 ...(weapon.quality ? { quality: weapon.quality as WeaponQuality } : {}),
                 ...(weapon.scalingStat ? { scalingStat: weapon.scalingStat as AbilityKey } : {}),
-                ...(weaponRange(weapon.range) ? { range: weaponRange(weapon.range) } : {}),
+                ...(rangeOf(weapon) ? { range: rangeOf(weapon) } : {}),
             }
             : null,
         ...(config.defaultWeaponDie ? { defaultWeaponDie: config.defaultWeaponDie } : {}),

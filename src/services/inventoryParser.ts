@@ -6,17 +6,21 @@
  * Expects back a JSON array of operations which are applied locally.
  */
 
-import type { ChatMessage, ProviderConfig, EndpointConfig, InventoryItem, InventoryItemCategory } from '../types';
-import { normalizeLocationTag, normalizeInventoryItem } from '../types';
+import type { ChatMessage, ProviderConfig, EndpointConfig, InventoryItem } from '../types';
+import { normalizeLocationTag, normalizeInventoryItem, toInventoryCategory } from '../types';
+
+type RoundFields = Partial<Pick<InventoryItem, 'ammoType' | 'loaded' | 'capacity'>>;
 import { llmCall } from '../utils/llmCall';
 import { AI_CALL_TIMEOUT_MS } from './llm/timeouts';
 import type { ModelRequest, ModelResponse } from './turn/hostFacade';
 import { renderPrompt } from './prompts/promptRegistry';
 
 export type InventoryOp =
-    | { action: 'add'; name: string; qty: number; category?: string; keywords?: string[]; notes?: string; locationTag?: string }
+    | ({ action: 'add'; name: string; qty: number; category?: string; keywords?: string[]; notes?: string; locationTag?: string } & RoundFields)
     | { action: 'remove'; id: string; locationTag?: string }
-    | { action: 'update'; id: string; changes: Partial<Pick<InventoryItem, 'name' | 'qty' | 'category' | 'keywords' | 'notes' | 'locationTag' | 'equipped'>> }
+    | { action: 'update'; id: string; changes: Partial<Pick<InventoryItem, 'name' | 'qty' | 'category' | 'keywords' | 'notes' | 'locationTag' | 'equipped' | 'ammoType' | 'loaded' | 'capacity'>> }
+    | { action: 'fire'; id: string; rounds?: number }   // firearm: loaded -= rounds (default 1)
+    | { action: 'reload'; id: string; rounds?: number }  // firearm: loaded = capacity, or += rounds
     | { action: 'relocate'; id: string; locationTag: string }
     | { action: 'consume'; id: string; qty: number; locationTag?: string } // decrement qty, remove if hits 0
     | { action: 'equip'; id: string }
@@ -24,7 +28,14 @@ export type InventoryOp =
 
 function buildInventoryJson(items: InventoryItem[]): string {
     if (items.length === 0) return '(empty)';
-    return items.map(i => `{"id":"${i.id}","name":"${i.name}","qty":${i.qty},"cat":"${i.category}","eq":${i.equipped},"loc":"${normalizeLocationTag(i.locationTag)}"}`).join('\n');
+    return items.map(i => {
+        const rounds = [
+            i.ammoType ? `,"ammoType":${JSON.stringify(i.ammoType)}` : '',
+            typeof i.loaded === 'number' ? `,"loaded":${i.loaded}` : '',
+            typeof i.capacity === 'number' ? `,"capacity":${i.capacity}` : '',
+        ].join('');
+        return `{"id":"${i.id}","name":"${i.name}","qty":${i.qty},"cat":"${i.category}","eq":${i.equipped},"loc":"${normalizeLocationTag(i.locationTag)}"${rounds}}`;
+    }).join('\n');
 }
 
 export async function scanInventory(
@@ -84,13 +95,17 @@ export function applyOps(items: InventoryItem[], ops: InventoryOp[]): InventoryI
                     id: `inv_${sceneId}_${Math.random().toString(36).slice(2, 7)}`,
                     name: op.name,
                     qty: op.qty || 1,
-                    category: (op.category as InventoryItemCategory) || 'misc',
+                    category: toInventoryCategory(op.category),
                     keywords: op.keywords || op.name.toLowerCase().split(/\s+/).filter(w => w.length > 2),
                     equipped: false,
                     lastUsedScene: sceneId,
                     importance: 5,
                     notes: op.notes || '',
                     locationTag: targetLoc,
+                    ...(typeof op.ammoType === 'string' ? { ammoType: op.ammoType } : {}),
+                    ...(typeof op.capacity === 'number' ? { capacity: op.capacity } : {}),
+                    ...(typeof op.loaded === 'number' ? { loaded: op.loaded }
+                        : typeof op.capacity === 'number' ? { loaded: op.capacity } : {}),
                 }));
             }
         } else if (op.action === 'relocate') {
@@ -107,11 +122,27 @@ export function applyOps(items: InventoryItem[], ops: InventoryOp[]): InventoryI
             if (!f) continue;
             if (op.changes.name !== undefined) f.item.name = op.changes.name;
             if (op.changes.qty !== undefined) f.item.qty = Math.max(0, op.changes.qty);
-            if (op.changes.category !== undefined) f.item.category = op.changes.category as InventoryItemCategory;
+            if (op.changes.category !== undefined) f.item.category = toInventoryCategory(op.changes.category);
             if (op.changes.keywords !== undefined) f.item.keywords = op.changes.keywords;
             if (op.changes.notes !== undefined) f.item.notes = op.changes.notes;
             if (op.changes.locationTag !== undefined) f.item.locationTag = normalizeLocationTag(op.changes.locationTag);
             if (op.changes.equipped !== undefined) f.item.equipped = Boolean(op.changes.equipped);
+            if (typeof op.changes.ammoType === 'string') f.item.ammoType = op.changes.ammoType;
+            if (typeof op.changes.capacity === 'number') f.item.capacity = op.changes.capacity;
+            if (typeof op.changes.loaded === 'number') f.item.loaded = op.changes.loaded;
+        } else if (op.action === 'fire') {
+            const f = findById(op.id);
+            if (!f || f.item.category !== 'firearm' || typeof f.item.loaded !== 'number') continue;
+            const rounds = typeof op.rounds === 'number' && op.rounds > 0 ? op.rounds : 1;
+            f.item.loaded = Math.max(0, f.item.loaded - rounds);
+            f.item.lastUsedScene = sceneId;
+        } else if (op.action === 'reload') {
+            const f = findById(op.id);
+            if (!f || f.item.category !== 'firearm') continue;
+            const rounds = typeof op.rounds === 'number' && op.rounds > 0 ? op.rounds : undefined;
+            if (rounds !== undefined) f.item.loaded = (f.item.loaded ?? 0) + rounds;
+            else if (typeof f.item.capacity === 'number') f.item.loaded = f.item.capacity;
+            f.item.lastUsedScene = sceneId;
         } else if (op.action === 'consume') {
             const f = findById(op.id);
             if (!f) continue;

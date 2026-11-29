@@ -95,7 +95,7 @@ Use [MANDATORY] only for a demonstrated world-law, continuity, knowledge, or fai
 RULES:
 1. An NPC is relevant if they are: mentioned by name/alias, physically present in the scene, directly referenced, or their faction/goals are materially involved.
 2. A lore entry is relevant if: its subject matter relates to the current location, active quest, mentioned organizations, or ongoing conflict.
-3. Inventory categories: Return categories that matter this turn. Combat/trading/crafting/environmental = weapon/armor/equipped/consumable. Travel/exploration = misc. Thievery/investigation = key. Default to equipped only if nothing stands out.
+3. Inventory categories: Return categories that matter this turn. Combat = equipped/weapon/firearm/ammo/armor/consumable/medical. Injury/healing = medical/consumable. Crafting/repair = tool/parts. Trading = currency plus what is being traded. Travel/exploration = vehicle/tool/misc. Thievery/investigation = key/tool. Default to equipped only if nothing stands out.
 4. Profile fields: Return fields relevant this turn. Combat = hp, stats, abilities. Social = name, race, class, skills, traits. Default to name only if nothing stands out.
 5. DM-PINNED CHAPTERS are manually flagged as important by the DM. Strongly favor NPCs and lore entries mentioned in pinned chapters.
 6. Be SELECTIVE — only include truly relevant entries.
@@ -103,7 +103,7 @@ RULES:
 
 {"npcs": ["Name1"], "lore": ["id1"], "inventoryCategories": ["equipped"], "profileFields": ["name"]}
 
-Valid inventoryCategories: equipped, weapon, armor, consumable, key, currency, misc.
+Valid inventoryCategories: equipped, weapon, firearm, ammo, armor, consumable, medical, tool, parts, vehicle, key, currency, misc.
 Valid profileFields: name, race, class, level, hp, mp, stats, skills, abilities, traits, notes.
 If nothing is relevant, return: {"npcs": [], "lore": [], "inventoryCategories": [], "profileFields": []}`,
     },
@@ -1632,6 +1632,11 @@ Each operation is an object with an "action" field.
 
 Actions:
 - add: {action:"add", name:"Torch", qty:3, category:"misc", keywords:["fire","light"], locationTag:"inventory"}
+  category is one of: weapon (melee, thrown, bows), firearm (guns, anything fed by magazines or cells), ammo (rounds, magazines, arrows, cells), armor, consumable (food, drink, potions, grenades), medical (bandages, medkits, stims, drugs), tool, parts (salvage, components, crafting materials), vehicle (cars, bikes, mounts, boats), currency, key (keys, passes, quest items), misc.
+  A gun and its ammo are separate entries: the firearm once, the ammo with its rounds or magazines as qty.
+  Firearm and ammo adds may carry ammoType (the same short name on both, e.g. "9mm"); a firearm add may carry capacity (rounds a full magazine holds).
+- fire: {action:"fire", id:"FIREARM_ID", rounds:3}  (shots fired; only for items that have "loaded")
+- reload: {action:"reload", id:"FIREARM_ID"}  (refills to capacity; also emit a consume on the ammo item for what was used)
 - relocate: {action:"relocate", id:"ITEM_ID_HERE", locationTag:"player base"}
 - remove: {action:"remove", id:"ITEM_ID_HERE"}
 - update: {action:"update", id:"ITEM_ID_HERE", changes:{qty:2, locationTag:"player base"}}

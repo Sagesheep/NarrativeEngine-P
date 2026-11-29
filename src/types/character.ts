@@ -1,6 +1,53 @@
 // ─── Character / NPC Types ────────────────────────────────────────────────
 
-export type InventoryItemCategory = 'weapon' | 'armor' | 'consumable' | 'currency' | 'key' | 'misc' | 'equipped';
+// Item categories a row can be filed under, in display order. 'equipped' is
+// not here: it is a virtual group (the item's `equipped` flag), kept in the
+// union only because payload filters pass it alongside real categories.
+export const INVENTORY_ITEM_CATEGORIES = [
+    'weapon', 'firearm', 'ammo', 'armor', 'consumable', 'medical',
+    'tool', 'parts', 'vehicle', 'currency', 'key', 'misc',
+] as const;
+
+export type InventoryItemCategory = typeof INVENTORY_ITEM_CATEGORIES[number] | 'equipped';
+
+export const INVENTORY_CATEGORY_LABELS: Record<InventoryItemCategory, string> = {
+    weapon: 'Weapon', firearm: 'Firearm', ammo: 'Ammo', armor: 'Armor',
+    consumable: 'Consumable', medical: 'Medical', tool: 'Tool', parts: 'Parts',
+    vehicle: 'Vehicle', currency: 'Currency', key: 'Key', misc: 'Misc', equipped: 'Equipped',
+};
+
+/** Categories the combat engine treats as a usable weapon. */
+export function isWeaponCategory(category: InventoryItemCategory | undefined): boolean {
+    return category === 'weapon' || category === 'firearm';
+}
+
+/** Ammo types compare loosely: "9mm", "9MM rounds" and " 9mm " all match. */
+export function normalizeAmmoType(value: string | undefined): string {
+    return (value ?? '').trim().toLowerCase().replace(/\s+(rounds?|ammo|bullets?|cartridges?|shells?)$/, '');
+}
+
+/** True when `ammo` is an ammo item that feeds `firearm`. */
+export function ammoFits(firearm: InventoryItem, ammo: InventoryItem): boolean {
+    if (ammo.category !== 'ammo') return false;
+    const want = normalizeAmmoType(firearm.ammoType);
+    return want !== '' && normalizeAmmoType(ammo.ammoType) === want;
+}
+
+/** "9mm 12/15", "12/15", "9mm", or '' for a firearm; '' for anything else. */
+export function formatRounds(item: InventoryItem): string {
+    if (item.category !== 'firearm') return '';
+    const count = typeof item.loaded === 'number'
+        ? (typeof item.capacity === 'number' ? `${item.loaded}/${item.capacity}` : `${item.loaded} loaded`)
+        : '';
+    return [item.ammoType?.trim(), count].filter(Boolean).join(' ');
+}
+
+/** Coerces any value (AI output, old saves) to a known category, else 'misc'. */
+export function toInventoryCategory(value: unknown): InventoryItemCategory {
+    const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    if (v === 'equipped') return 'equipped';
+    return (INVENTORY_ITEM_CATEGORIES as readonly string[]).includes(v) ? (v as InventoryItemCategory) : 'misc';
+}
 
 export type InventoryItem = {
     id: string;
@@ -17,6 +64,12 @@ export type InventoryItem = {
     quality?: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
     scalingStat?: 'STR' | 'DEX' | 'INT' | 'WIS' | 'CHA';
     range?: 'Close' | 'Reach' | 'Ranged';
+    /** Firearm: what it fires. Ammo: what it is. Matched loosely (see ammoFits). */
+    ammoType?: string;
+    /** Firearm only: rounds currently in the gun. */
+    loaded?: number;
+    /** Firearm only: rounds a full magazine / cylinder / cell holds. */
+    capacity?: number;
 };
 
 // Staged inventory change proposed by the GM via the `propose_inventory_change`
@@ -26,7 +79,10 @@ export type InventoryItem = {
 export type InventoryProposal = {
     name: string;
     op: 'grant' | 'remove' | 'equip' | 'relocate';
-    kind: 'weapon' | 'armor' | 'consumable' | 'misc';
+    kind: Exclude<InventoryItemCategory, 'equipped'>;
+    qty?: number;
+    ammoType?: string;
+    capacity?: number;
     quality: 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary';
     scalingStat: 'STR' | 'DEX' | 'INT' | 'WIS' | 'CHA';
     range: 'Close' | 'Reach' | 'Ranged';

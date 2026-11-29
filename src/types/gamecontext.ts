@@ -551,11 +551,16 @@ export function normalizeLocationTag(raw?: unknown): string {
 export function normalizeInventoryItem(item: InventoryItem): InventoryItem {
     const locationTag = normalizeLocationTag(item.locationTag);
     const equipped = locationTag === 'inventory' ? Boolean(item.equipped) : false;
-    return {
-        ...item,
-        locationTag,
-        equipped,
-    };
+    const out: InventoryItem = { ...item, locationTag, equipped };
+    // Round counts: whole, non-negative, and never more than the gun holds.
+    const whole = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? Math.max(0, Math.floor(n)) : undefined);
+    const capacity = whole(item.capacity);
+    const loaded = whole(item.loaded);
+    if (capacity === undefined || capacity === 0) delete out.capacity; else out.capacity = capacity;
+    if (loaded === undefined) delete out.loaded;
+    else out.loaded = out.capacity !== undefined ? Math.min(loaded, out.capacity) : loaded;
+    if (typeof out.ammoType === 'string' && !out.ammoType.trim()) delete out.ammoType;
+    return out;
 }
 
 function parsePlainInventory(text: string): InventoryItem[] {
@@ -572,6 +577,10 @@ function parsePlainInventory(text: string): InventoryItem[] {
         let category: InventoryItemCategory = 'misc';
         if (lower.includes('gold') || lower.includes('coin') || lower.includes('silver') || lower.includes('copper')) category = 'currency';
         else if (lower.includes('potion') || lower.includes('elixir') || lower.includes('antidote')) category = 'consumable';
+        else if (/\b(pistol|rifle|shotgun|smg|revolver|carbine|gun)\b/.test(lower)) category = 'firearm';
+        else if (/\b(ammo|rounds?|magazines?|mags?|cartridges?|shells?|bullets?|arrows?|bolts?)\b/.test(lower)) category = 'ammo';
+        else if (/\b(bandages?|medkit|stim|syringe|morphine|first aid)\b/.test(lower)) category = 'medical';
+        else if (/\b(motorcycle|bike|car|truck|van|boat|horse|mount)\b/.test(lower)) category = 'vehicle';
         else if (lower.includes('sword') || lower.includes('dagger') || lower.includes('bow') || lower.includes('axe') || lower.includes('mace') || lower.includes('staff') || lower.includes('blade')) category = 'weapon';
         else if (lower.includes('armor') || lower.includes('shield') || lower.includes('helm') || lower.includes('gauntlet') || lower.includes('boot') || lower.includes('plate')) category = 'armor';
         else if (lower.includes('key') || lower.includes('seal') || lower.includes('tome')) category = 'key';

@@ -4,7 +4,7 @@ import { toast } from '../Toast';
 import { uid } from '../../utils/uid';
 import type { InventoryProposal, InventoryItem, InventoryItemCategory } from '../../types';
 
-import { normalizeLocationTag } from '../../types';
+import { normalizeLocationTag, normalizeInventoryItem, isWeaponCategory } from '../../types';
 
 /**
  * Phase 6: GM-proposed inventory change awaiting user confirmation.
@@ -52,14 +52,12 @@ export function InventoryStagingBar({
             if (target) { store.updateInventoryItem(target.id, { equipped: true, locationTag: 'inventory' }); toast.success(`Equipped ${p.name}`); }
             else toast.warning(`"${p.name}" not found to equip`);
         } else {
-            const category: InventoryItemCategory = p.kind === 'weapon' ? 'weapon'
-                : p.kind === 'armor' ? 'armor'
-                : p.kind === 'consumable' ? 'consumable'
-                : 'misc';
-            const newItem: InventoryItem = {
+            const category: InventoryItemCategory = p.kind;
+            const weapon = isWeaponCategory(category);
+            const newItem: InventoryItem = normalizeInventoryItem({
                 id: uid(),
                 name: p.name,
-                qty: 1,
+                qty: p.qty ?? 1,
                 category,
                 keywords: p.name.toLowerCase().split(/\s+/).filter(w => w.length > 2),
                 equipped: p.equip,
@@ -67,9 +65,12 @@ export function InventoryStagingBar({
                 importance: 5,
                 notes: [p.description, p.properties.length ? `(${p.properties.join(', ')})` : ''].filter(Boolean).join(' '),
                 locationTag: normalizeLocationTag(p.locationTag),
-                ...(p.kind === 'weapon' || p.kind === 'armor' ? { quality: p.quality } : {}),
-                ...(p.kind === 'weapon' ? { scalingStat: p.scalingStat, range: p.range } : {}),
-            };
+                ...(weapon || p.kind === 'armor' ? { quality: p.quality } : {}),
+                ...(weapon ? { scalingStat: p.scalingStat, range: p.range } : {}),
+                ...(p.ammoType ? { ammoType: p.ammoType } : {}),
+                // A new gun arrives with a full magazine.
+                ...(p.kind === 'firearm' && p.capacity ? { capacity: p.capacity, loaded: p.capacity } : {}),
+            });
             store.addInventoryItem(newItem);
             toast.success(`Added ${p.name}`);
         }
@@ -88,7 +89,7 @@ export function InventoryStagingBar({
                         <span className="text-text-dim"> ({proposal.fromLocationTag || 'inventory'} → {proposal.locationTag || 'inventory'})</span>
                     )}
                     {proposal.op === 'grant' && (
-                        <span className="text-text-dim"> ({proposal.quality} {proposal.kind}, tag: {proposal.locationTag || 'inventory'})</span>
+                        <span className="text-text-dim"> ({proposal.qty && proposal.qty > 1 ? `x${proposal.qty} ` : ''}{proposal.quality} {proposal.kind}{proposal.ammoType ? `, ${proposal.ammoType}` : ''}, tag: {proposal.locationTag || 'inventory'})</span>
                     )}
                 </span>
             </span>

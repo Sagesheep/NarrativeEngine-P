@@ -5,7 +5,7 @@ import { populateEngineTags } from '../../services/chatEngine';
 import { Toggle } from './Toggle';
 import { CombatSettingsSection } from './CombatSettingsSection';
 import { NPCPressureInspector } from '../NPCPressureInspector';
-import { buildDefaultDiceSystem } from '../../types';
+import { buildDefaultDiceSystem, INVENTORY_ITEM_CATEGORIES } from '../../types';
 import { validateBands } from '../../services/engine/diceTier';
 import { countTokens } from '../../services/infrastructure/tokenizer';
 import {
@@ -833,7 +833,7 @@ function BookkeepingBudgetSection() {
 
     const profile = characterProfileData as CharacterProfile;
     const stub = countTokens(minifyBookkeepingStub(profile, inventoryItems));
-    const full = countTokens(minifySelectedInventory(inventoryItems, ['weapon', 'armor', 'consumable', 'currency', 'key', 'misc', 'equipped']) + '\n' + minifySelectedProfile(profile, ALL_PROFILE_FIELDS));
+    const full = countTokens(minifySelectedInventory(inventoryItems, [...INVENTORY_ITEM_CATEGORIES, 'equipped']) + '\n' + minifySelectedProfile(profile, ALL_PROFILE_FIELDS));
 
     return (
         <div className="space-y-2">
