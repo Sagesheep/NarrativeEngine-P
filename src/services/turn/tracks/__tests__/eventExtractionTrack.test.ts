@@ -29,7 +29,7 @@ vi.mock('../guarded', () => ({
 import { eventExtractionTrack } from '../postCommit/eventExtractionTrack';
 
 const entry = { sceneId: '042', timestamp: 1, keywords: [], npcsMentioned: [], witnesses: [], userSnippet: '' } as ArchiveIndexEntry;
-const storyModelCall = vi.fn();
+const extractionModelCall = vi.fn();
 
 function ctx(overrides: Partial<PostCommitTrackContext> = {}): PostCommitTrackContext {
     return {
@@ -40,7 +40,7 @@ function ctx(overrides: Partial<PostCommitTrackContext> = {}): PostCommitTrackCo
         sceneId: '042',
         entry,
         eventExtractionProvider: undefined,
-        storyModelCall,
+        extractionModelCall,
         ...overrides,
     } as unknown as PostCommitTrackContext;
 }
@@ -57,15 +57,15 @@ describe('eventExtractionTrack', () => {
 
     it('runs with a direct provider and no facade', () => {
         const provider = { endpoint: 'http://story', apiKey: 'k', modelName: 'm' };
-        expect(eventExtractionTrack.shouldRun(ctx({ eventExtractionProvider: provider as PostCommitTrackContext['eventExtractionProvider'], storyModelCall: undefined }))).toBe(true);
+        expect(eventExtractionTrack.shouldRun(ctx({ eventExtractionProvider: provider as PostCommitTrackContext['eventExtractionProvider'], extractionModelCall: undefined }))).toBe(true);
     });
 
     it('does not run with no model at all, or when the scene already has events', () => {
-        expect(eventExtractionTrack.shouldRun(ctx({ storyModelCall: undefined }))).toBe(false);
+        expect(eventExtractionTrack.shouldRun(ctx({ extractionModelCall: undefined }))).toBe(false);
         expect(eventExtractionTrack.shouldRun(ctx({ entry: { ...entry, events: [] } }))).toBe(false);
     });
 
-    it('analyzes through the story model call and patches events, tags and hooks together', async () => {
+    it('analyzes through the selected extraction model and patches events, tags and hooks together', async () => {
         const events = [{ eventType: 'promise', importance: 7, text: 'Grey promised Therese the findings first.' }];
         const tags = { negotiation: 3 };
         const hooks = [{ id: '042:0', type: 'promise', with: ['Therese'], what: 'Findings go to Therese first.', status: 'open' }];
@@ -77,7 +77,7 @@ describe('eventExtractionTrack', () => {
             undefined,
             'I hand Therese the letter.\n\nTherese reads it twice.',
             '042',
-            { modelCall: storyModelCall, openHooks: [] },
+            { modelCall: extractionModelCall, openHooks: [] },
         );
         expect(mocks.patchEvents).toHaveBeenCalledWith('campaign-1', [{ sceneId: '042', events, tags, hooks }]);
     });

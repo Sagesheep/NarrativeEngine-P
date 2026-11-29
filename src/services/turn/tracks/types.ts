@@ -141,6 +141,7 @@ export interface PostCommitTrackContext {
     freshChapters: ArchiveChapter[];
     entry: ArchiveIndexEntry | undefined;
     eventExtractionProvider: EndpointConfig | ProviderConfig | undefined;
+    extractionModelCall?: (request: ModelRequest) => Promise<ModelResponse>;
     bookkeepingDue: boolean;
     bkProvider: EndpointConfig | ProviderConfig | undefined;
     bkAvailable: boolean;

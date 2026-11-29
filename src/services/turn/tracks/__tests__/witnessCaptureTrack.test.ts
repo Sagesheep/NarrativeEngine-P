@@ -25,7 +25,7 @@ const ledger = [
 ];
 
 function ctx(gmText: string, opts: { tier?: string; moduleEnabled?: Record<string, boolean>; modelAnswer?: string; serverWitnesses?: string[] } = {}) {
-    const storyModelCall = vi.fn().mockResolvedValue({ content: opts.modelAnswer ?? '[]' });
+    const extractionModelCall = vi.fn().mockResolvedValue({ content: opts.modelAnswer ?? '[]' });
     const setArchiveIndex = vi.fn();
     const context = {
         state: { npcLedger: ledger, settings: { aiTier: opts.tier ?? 'max', moduleEnabled: opts.moduleEnabled } },
@@ -34,9 +34,9 @@ function ctx(gmText: string, opts: { tier?: string; moduleEnabled?: Record<strin
         sceneId: '577',
         lastAssistantContent: gmText,
         entry: { sceneId: '577', witnesses: opts.serverWitnesses ?? [] },
-        storyModelCall,
+        extractionModelCall,
     } as unknown as PostCommitTrackContext;
-    return { context, storyModelCall, setArchiveIndex };
+    return { context, extractionModelCall, setArchiveIndex };
 }
 
 beforeEach(() => {
@@ -47,11 +47,11 @@ beforeEach(() => {
 
 describe('witnessCaptureTrack', () => {
     it('writes the 👥 line as the witness list, with no model call, on any tier', async () => {
-        const { context, storyModelCall, setArchiveIndex } = ctx('📍 Study | 👥 [**Rin**], [**Helena**]\n\nThe lamp gutters.', { tier: 'lite' });
+        const { context, extractionModelCall, setArchiveIndex } = ctx('📍 Study | 👥 [**Rin**], [**Helena**]\n\nThe lamp gutters.', { tier: 'lite' });
         await witnessCaptureTrack.run(context);
 
         expect(mocks.patchWitnesses).toHaveBeenCalledWith('c1', [{ sceneId: '577', witnesses: ['Rin Holmes', 'Helena Broadmarsh'], witnessSource: 'header' }]);
-        expect(storyModelCall).not.toHaveBeenCalled();
+        expect(extractionModelCall).not.toHaveBeenCalled();
         expect(setArchiveIndex).toHaveBeenCalled();
     });
 
@@ -62,24 +62,24 @@ describe('witnessCaptureTrack', () => {
     });
 
     it('with no 👥 line on Max, asks the model who was present', async () => {
-        const { context, storyModelCall } = ctx('Rin reads the letter twice.', { modelAnswer: '["Rin Holmes"]' });
+        const { context, extractionModelCall } = ctx('Rin reads the letter twice.', { modelAnswer: '["Rin Holmes"]' });
         await witnessCaptureTrack.run(context);
         await mocks.push.mock.results[0].value; // the model read runs in the background queue
 
-        expect(storyModelCall).toHaveBeenCalledTimes(1);
+        expect(extractionModelCall).toHaveBeenCalledTimes(1);
         expect(mocks.patchWitnesses).toHaveBeenCalledWith('c1', [{ sceneId: '577', witnesses: ['Rin Holmes'], witnessSource: 'aux_fallback' }]);
     });
 
     it('with no 👥 line on Pro, leaves the server list alone', async () => {
-        const { context, storyModelCall } = ctx('Rin reads the letter twice.', { tier: 'pro' });
+        const { context, extractionModelCall } = ctx('Rin reads the letter twice.', { tier: 'pro' });
         await witnessCaptureTrack.run(context);
-        expect(storyModelCall).not.toHaveBeenCalled();
+        expect(extractionModelCall).not.toHaveBeenCalled();
         expect(mocks.patchWitnesses).not.toHaveBeenCalled();
     });
 
     it('a Block View "off" stops the model read on Max', async () => {
-        const { context, storyModelCall } = ctx('Rin reads the letter twice.', { moduleEnabled: { witnessAux: false } });
+        const { context, extractionModelCall } = ctx('Rin reads the letter twice.', { moduleEnabled: { witnessAux: false } });
         await witnessCaptureTrack.run(context);
-        expect(storyModelCall).not.toHaveBeenCalled();
+        expect(extractionModelCall).not.toHaveBeenCalled();
     });
 });

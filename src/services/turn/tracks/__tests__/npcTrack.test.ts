@@ -30,6 +30,7 @@ vi.mock('../../../chatEngine', () => ({
 }));
 
 import { npcTrack } from '../npcTrack';
+import { buildHostFacade } from '../../hostFacade';
 import type { PostTurnTrackContext } from '../types';
 import { backgroundQueue } from '../../../infrastructure/backgroundQueue';
 import { extractNPCNames, classifyNPCNames, validateNPCCandidates } from '../../../npc/npcDetector';
@@ -145,6 +146,34 @@ describe('track.npc — detection', () => {
         expect(mockBQ.push).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['cheaper', 'utility'],
+        [undefined, 'story'],
+    ] as const)('with backgroundModel %s, validates NPC names on the %s model', async (backgroundModel, role) => {
+        mockExtract.mockReturnValueOnce(['Kaelen']);
+        mockClassify.mockReturnValueOnce({ newNames: ['Kaelen'], existingNpcs: [] });
+        const request = { prompt: 'Validate Kaelen' };
+        mockValidate.mockImplementationOnce(async (_provider, _names, _scene, call) => {
+            await call?.(request);
+            return ['Kaelen'];
+        });
+        const ctx = makeCtx({
+            state: {
+                settings: { aiTier: 'max', backgroundModel } as any,
+                getUtilityEndpoint: () => ({ endpoint: 'http://utility', apiKey: '', modelName: 'utility' }),
+                getRawSummariserProvider: () => ({ endpoint: 'http://summary', apiKey: '', modelName: 'summary' }),
+            },
+        });
+        const call = vi.fn().mockResolvedValue({ content: '["Kaelen"]' });
+        const facade = buildHostFacade(ctx.state!, ctx.callbacks!);
+        ctx.facade = { ...facade, model: { ...facade.model, call } };
+
+        await npcTrack.run(ctx);
+
+        expect(call).toHaveBeenCalledExactlyOnceWith(role, request);
+        expect(ctx.callbacks!.addNpcSuggestions).toHaveBeenCalledWith(['Kaelen'], ASSISTANT);
+    });
+
     it('Lite tier skips the validation LLM call and uses the raw extracted names', async () => {
         mockExtract.mockReturnValueOnce(['Kaelen']);
         mockClassify.mockReturnValueOnce({ newNames: ['Kaelen'], existingNpcs: [] } as any);
@@ -166,7 +195,7 @@ describe('track.npc — detection', () => {
         const ctx = makeCtx();
         await npcTrack.run(ctx);
 
-        expect(mockValidate).toHaveBeenCalledWith(expect.anything(), ['Kaelen'], ASSISTANT);
+        expect(mockValidate).toHaveBeenCalledWith(expect.anything(), ['Kaelen'], ASSISTANT, undefined);
         expect(ctx.callbacks!.addNpcSuggestions).not.toHaveBeenCalled();
         expect(mockBQ.push).toHaveBeenCalledWith('NPC-Update:Mira', expect.any(Function));
     });

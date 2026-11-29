@@ -5,7 +5,7 @@ import { updateExistingNPCs } from '../../chatEngine';
 import { agencyFillPatch, needsAgencyFill } from '../../npc/agency/agencyLazyFill';
 import { NPC_UPDATE_COOLDOWN } from '../aiTier';
 import { isBlockEnabled } from '../blockEnablement';
-import { buildHostFacade, type HostFacade } from '../hostFacade';
+import { buildHostFacade, selectPostCommitModel, type HostFacade } from '../hostFacade';
 import type { JsonModelCall } from '../../npc-generation/shared';
 import { AI_CALL_TIMEOUT_MS } from '../../llm/timeouts';
 import type { PostTurnTrack, PostTurnTrackContext } from './types';
@@ -45,7 +45,6 @@ async function runNPCTrack(ctx: PostTurnTrackContext): Promise<void> {
     const npcLedger = ctx.facade ? data.npcLedger : ctx.npcLedger;
     const state = ctx.state;
     const modelCall = useBroker ? brokerJsonCall(facade) : undefined;
-    const provider = useBroker ? undefined : state?.getFreshProvider();
 
     // Only the player character is excluded. Excluding every ledger name and alias here
     // (081bc45, meant to stop known NPCs being re-suggested) also kept them out of the
@@ -59,13 +58,15 @@ async function runNPCTrack(ctx: PostTurnTrackContext): Promise<void> {
 
     // Known NPCs go straight to the update step; only unknown names need the validator.
     const { newNames: unknownNames, existingNpcs: existingNpcsToUpdate } = classifyNPCNames(extractedNames, npcLedger, pcNames);
-    const newNames = unknownNames.length === 0 || !isBlockEnabled('npcValidate', config.aiTier, config.moduleEnabled)
-        ? unknownNames
-        : useBroker
-            ? await validateNPCCandidates(undefined, unknownNames, lastAssistantContent, async (request) => facade.model.call('story', request))
-            : provider
-                ? await validateNPCCandidates(provider, unknownNames, lastAssistantContent)
-                : unknownNames;
+    let newNames = unknownNames;
+    if (unknownNames.length > 0 && isBlockEnabled('npcValidate', config.aiTier, config.moduleEnabled)) {
+        const validationModel = state
+            ? selectPostCommitModel(state, ctx.facade, 'utility')
+            : { provider: undefined, modelCall: (request: import('../hostFacade').ModelRequest) => facade.model.call('story', request) };
+        if (validationModel.provider || validationModel.modelCall) {
+            newNames = await validateNPCCandidates(validationModel.provider, unknownNames, lastAssistantContent, validationModel.modelCall);
+        }
+    }
 
     const guardedUpdateNPC = (id: string, patch: Parameters<typeof write.updateNPC>[1]) => {
         const currentId = useAppStore.getState().activeCampaignId;

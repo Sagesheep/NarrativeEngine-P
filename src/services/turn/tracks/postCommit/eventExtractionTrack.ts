@@ -13,14 +13,11 @@ export const eventExtractionTrack: PostTurnTrack<PostCommitTrackContext> = {
     defaultEnabled: true,
     trigger: 'automatic',
     callsModel: true,
-    // The pipeline always builds a host facade, and then `eventExtractionProvider`
-    // is undefined: the facade's story model is the path. Gating on the provider
-    // alone silently stopped every scene's events from 2026-08-10 (c8a4539).
-    shouldRun: (ctx) => Boolean(ctx.entry && !ctx.entry.events && (ctx.eventExtractionProvider || ctx.storyModelCall)),
+    shouldRun: (ctx) => Boolean(ctx.entry && !ctx.entry.events && (ctx.eventExtractionProvider || ctx.extractionModelCall)),
     async run(ctx) {
         const entry = ctx.entry;
         const provider = ctx.eventExtractionProvider;
-        const modelCall = ctx.storyModelCall;
+        const modelCall = ctx.extractionModelCall;
         if (!entry || (!provider && !modelCall)) return;
 
         const sceneText = `${ctx.displayInput}\n\n${ctx.lastAssistantContent}`;

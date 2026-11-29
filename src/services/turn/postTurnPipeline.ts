@@ -14,7 +14,7 @@ import { startPostCommitTracks } from './tracks/postCommit';
 import { startPrologueTracks } from './tracks/prologue';
 import { startSequentialTracks } from './tracks/sequential';
 import type { PostCommitTrackContext, PostTurnTrackContext } from './tracks/types';
-import { buildHostFacade, hasHostModelRole, type HostFacade } from './hostFacade';
+import { buildHostFacade, hasHostModelRole, selectPostCommitModel, type HostFacade } from './hostFacade';
 import { emitCoreEventLazy } from '../mods/events';
 
 // Phase 7.5 — the discovery-track single-flight re-export is gone. WO-P2-03 moved
@@ -127,6 +127,7 @@ export async function runPostTurnPipeline(
     });
     const trackCtx: PostTurnTrackContext = {
         facade,
+        state,
         displayInput,
         lastAssistantContent,
         allMsgs,
@@ -200,11 +201,11 @@ async function runArchiveTrack(
 
     if (!appendedSceneId) {
         let sceneImportance: number | undefined;
-        const importanceProvider = facade ? undefined : state.getFreshProvider();
-        const importanceAvailable = facade ? hasHostModelRole(facade, 'story') : Boolean(importanceProvider);
+        const importanceModel = selectPostCommitModel(state, facade, 'utility');
+        const importanceAvailable = Boolean(importanceModel.provider || importanceModel.modelCall);
         if (importanceAvailable && isBlockEnabled('importanceRating', facade?.config.aiTier ?? state.settings.aiTier, state.settings.moduleEnabled)) {
             try {
-                const rating = await rateImportance(importanceProvider, displayInput, lastAssistantContent, allMsgs, facade ? (request: import('./hostFacade').ModelRequest) => facade.model.call('story', request) : undefined);
+                const rating = await rateImportance(importanceModel.provider, displayInput, lastAssistantContent, allMsgs, importanceModel.modelCall);
                 sceneImportance = ratingToIndexImportance(rating);
                 console.log(`[ImportanceRater] Scene rated: ${rating}/5 (stored as ${sceneImportance}/10)`);
             } catch (err) {
@@ -300,6 +301,7 @@ async function runArchiveTrack(
     const profileData = freshContext.characterProfileData || { name: '', race: '', class: '', level: 1, hp: { current: 20, max: 20 }, stats: {}, skills: [], abilities: [], traits: [], notes: '' };
     const scanMessages = facade?.data.messages ?? state.getMessages();
     const storyModelCall = facade ? (request: import('./hostFacade').ModelRequest) => facade.model.call('story', request) : undefined;
+    const extractionModel = selectPostCommitModel(state, facade, 'utility');
 
     const guardedUpdateContext = makeGuarded(facade?.write.updateContext ?? callbacks.updateContext, activeCampaignId, 'updateContext (bookkeeping scan)');
     const guardedSetCharacterProfileData = makeGuarded(
@@ -342,7 +344,8 @@ async function runArchiveTrack(
         freshIndex,
         freshChapters,
         entry,
-        eventExtractionProvider: facade ? undefined : state.getFreshProvider(),
+        eventExtractionProvider: extractionModel.provider,
+        extractionModelCall: extractionModel.modelCall,
         bookkeepingDue,
         bkProvider,
         bkAvailable,

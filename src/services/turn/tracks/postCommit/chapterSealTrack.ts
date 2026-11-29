@@ -1,11 +1,11 @@
-import { CHAPTER_SCENE_SOFT_CAP, type EndpointConfig, type ProviderConfig } from '../../../../types';
+import { CHAPTER_SCENE_SOFT_CAP } from '../../../../types';
 import { api } from '../../../llm/apiClient';
 import type { SealModelCall } from '../../../saveFileEngine';
 import { backgroundQueue } from '../../../infrastructure/backgroundQueue';
 import { toast } from '../../../../components/Toast';
 import { EMPTY_REGISTER } from '../../../campaign-state/divergenceRegister';
 import { isBlockEnabled } from '../../blockEnablement';
-import { hasHostModelRole } from '../../hostFacade';
+import { selectPostCommitModel } from '../../hostFacade';
 import { emitCoreEvent } from '../../../mods/events';
 import { runCombinedSeal } from '../../postTurnPipeline';
 import type { TurnCallbacks } from '../../turnOrchestrator';
@@ -70,9 +70,9 @@ export const chapterSealTrack: PostTurnTrack<PostCommitTrackContext> = {
             });
             toast.info(`Chapter "${sealResult.sealedChapter.title}" auto-sealed (${CHAPTER_SCENE_SOFT_CAP} scenes)`);
 
-            const sealProvider: EndpointConfig | ProviderConfig | undefined = ctx.facade ? undefined : ctx.state.getFreshProvider();
-            const sealModelCall: SealModelCall | undefined = ctx.facade && hasHostModelRole(ctx.facade, 'story')
-                ? (request) => ctx.facade!.model.call('story', request).then(result => result.content)
+            const { provider: sealProvider, modelCall } = selectPostCommitModel(ctx.state, ctx.facade, 'raw-summariser');
+            const sealModelCall: SealModelCall | undefined = modelCall
+                ? async (request) => (await modelCall(request)).content
                 : undefined;
             const sealAiEnabled = isBlockEnabled('sealChapter', ctx.facade?.config.aiTier ?? ctx.state.settings.aiTier, ctx.facade?.config.moduleEnabled ?? ctx.state.settings.moduleEnabled);
             if ((sealProvider || sealModelCall) && sealAiEnabled) {

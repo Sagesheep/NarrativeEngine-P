@@ -41,11 +41,6 @@ vi.mock('../../../../store/relationshipMemoryState', () => ({
     readRelationshipMemoryState: () => ({ relationshipMemoriesNpcToMc: [], relationshipMemoriesNpcToNpc: [] }),
 }));
 
-vi.mock('../../hostFacade', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../../hostFacade')>()),
-    hasHostModelRole: () => true,
-}));
-
 vi.mock('../../postTurnPipeline', () => ({
     runCombinedSeal: mocks.runCombinedSeal,
 }));
@@ -142,11 +137,20 @@ describe('Stage C archive-child tracks', () => {
         expect(mockApi.chapters.seal).toHaveBeenCalledTimes(1);
     });
 
-    // Every live commit runs under the host facade. There, the seal's only model path is
-    // the facade's story model; c8a4539 dropped it, so every auto-seal wrote no summary.
-    it('under the host facade, hands the story-model call to the combined seal', async () => {
+    it.each([
+        { summariser: true, utility: true, role: 'raw-summariser' },
+        { summariser: false, utility: true, role: 'utility' },
+        { summariser: false, utility: false, role: 'story' },
+    ])('with the cheaper choice, hands the $role model call to the combined seal', async ({ summariser, utility, role }) => {
         const call = vi.fn().mockResolvedValue({ content: '{}' });
         const ctx = makeContext(25);
+        ctx.state.settings = { ...ctx.state.settings, backgroundModel: 'cheaper' };
+        ctx.state.getRawSummariserProvider = () => summariser
+            ? { endpoint: 'http://summariser', apiKey: '', modelName: 'summary' }
+            : undefined;
+        ctx.state.getUtilityEndpoint = () => utility
+            ? { endpoint: 'http://utility', apiKey: '', modelName: 'utility' }
+            : undefined;
         (ctx as unknown as { facade: unknown }).facade = {
             config: { aiTier: 'max', moduleEnabled: {}, divergenceScanBudget: 0, contextLimit: 4096 },
             data: { npcLedger: [], archiveIndex: [], divergenceRegister: { entries: [] } },
@@ -161,6 +165,6 @@ describe('Stage C archive-child tracks', () => {
         const modelCall = args[7] as (request: { prompt: string }) => Promise<string>;
         expect(typeof modelCall).toBe('function');
         await modelCall({ prompt: 'seal' });
-        expect(call).toHaveBeenCalledWith('story', { prompt: 'seal' });
+        expect(call).toHaveBeenCalledWith(role, { prompt: 'seal' });
     });
 });

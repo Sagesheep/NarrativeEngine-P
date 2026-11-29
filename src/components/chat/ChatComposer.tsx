@@ -7,6 +7,7 @@ import type { ChatAttachment } from '../hooks/useChatAttachment';
 import { GalleryPicker, GalleryArmedChips, GallerySuggestions } from './GalleryComposerBar';
 import type { useGalleryMention } from '../hooks/useGalleryMention';
 import { NpcSuggestionChips } from './NpcSuggestionChips';
+import { BackgroundModelPrompt } from './BackgroundModelPrompt';
 import { StartCombatButton } from '../combat/StartCombatButton';
 
 /**
@@ -88,6 +89,7 @@ export function ChatComposer({
                 </>
             )}
             {!gallery?.pickerOpen && <NpcSuggestionChips />}
+            {!gallery?.pickerOpen && <BackgroundModelPrompt />}
             {attachment && onCaptionChange && onRemoveAttachment && (
                 <ChatAttachmentChip
                     attachment={attachment}

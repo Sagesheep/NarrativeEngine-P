@@ -331,6 +331,32 @@ function resolveEndpoint(state: TurnState, role: ModelRole): EndpointConfig | Pr
     }
 }
 
+/**
+ * The model for an after-turn background job. The player picks with
+ * `settings.backgroundModel`: 'cheaper' tries `preferredRole`, then the other cheap
+ * role, then Story; anything else (including not chosen yet) uses Story, as before.
+ */
+export function selectPostCommitModel(
+    state: TurnState,
+    facade: HostFacade | undefined,
+    preferredRole: 'utility' | 'raw-summariser',
+) {
+    const secondaryRole = preferredRole === 'utility' ? 'raw-summariser' : 'utility';
+    const roles: readonly ModelRole[] = state.settings?.backgroundModel === 'cheaper'
+        ? [preferredRole, secondaryRole, 'story']
+        : ['story'];
+    for (const role of roles) {
+        const endpoint = resolveEndpoint(state, role);
+        // Story counts when present, as it did before the cheap roles existed; a cheap
+        // role counts only when it names a model (an unset slot resolves to an empty one).
+        if (!endpoint || (role !== 'story' && !endpoint.modelName)) continue;
+        return facade
+            ? { modelCall: (request: ModelRequest) => facade.model.call(role, request), provider: undefined }
+            : { modelCall: undefined, provider: endpoint };
+    }
+    return { modelCall: undefined, provider: undefined };
+}
+
 function buildDefaultTableAdapter(activeCampaignId: string | null, reactiveStore?: ReactiveStoreLike): HostFacadeTableAdapter {
     // Phase 8.2 §7 flag #6 — bare (non-`mod.`-prefixed) names have no
     // production consumer. Every mod request is rewritten to

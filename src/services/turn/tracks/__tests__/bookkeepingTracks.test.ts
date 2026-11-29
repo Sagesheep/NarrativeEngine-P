@@ -27,7 +27,8 @@ vi.mock('../sequential', () => ({
     startSequentialTracks: vi.fn(() => [] as Promise<void>[]),
 }));
 
-vi.mock('../../hostFacade', () => ({
+vi.mock('../../hostFacade', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../../hostFacade')>()),
     buildHostFacade: vi.fn(() => undefined),
     hasHostModelRole: vi.fn(() => true),
 }));

@@ -451,6 +451,7 @@ export function migrateSettings(data: Record<string, unknown>): AppSettings {
         autoGenerateRuleKeywords: (raw.autoGenerateRuleKeywords as boolean) ?? true,
         utilityTimeoutSeconds: (raw.utilityTimeoutSeconds as number) ?? 45,
         storyTimeoutSeconds: normalizeStoryTimeoutSeconds(raw.storyTimeoutSeconds),
+        backgroundModel: raw.backgroundModel === 'story' || raw.backgroundModel === 'cheaper' ? raw.backgroundModel as 'story' | 'cheaper' : undefined,
         sealTimeoutSeconds: normalizeSealTimeoutSeconds(raw.sealTimeoutSeconds),
         verboseUtilityLogging: raw.verboseUtilityLogging as boolean,
         enableArchivePlanner: (raw.enableArchivePlanner as boolean) ?? false,

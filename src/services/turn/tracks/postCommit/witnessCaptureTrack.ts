@@ -38,7 +38,7 @@ export const witnessCaptureTrack: PostTurnTrack<PostCommitTrackContext> = {
         }
 
         const tier = ctx.facade?.config.aiTier ?? ctx.state.settings.aiTier;
-        const modelCall = ctx.storyModelCall;
+        const modelCall = ctx.extractionModelCall;
         if (!modelCall || !isBlockEnabled('witnessAux', tier, ctx.facade?.config.moduleEnabled ?? ctx.state.settings.moduleEnabled)) return;
         backgroundQueue.push(`Witness-Capture:${entry.sceneId}`, async () => {
             if (!assertStillActive(ctx.activeCampaignId, 'Witness-Capture')) return;

@@ -119,18 +119,26 @@ const ALL_MSGS: ChatMessage[] = [{ id: 'm1', role: 'assistant', content: ASSISTA
 describe('runPostTurnPipeline', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('calls api.archive.append with displayInput and lastAssistantContent', async () => {
+    // Story is always the fallback, so the scene is rated whichever background model the
+    // player chose and whether or not a Utility model is set. Which role runs it is
+    // covered in hostFacadeRoles.test.ts.
+    it.each([
+        { utility: { endpoint: 'http://utility', apiKey: '', modelName: 'utility' }, backgroundModel: 'cheaper' as const, importance: 5 },
+        { utility: undefined, backgroundModel: 'cheaper' as const, importance: 5 },
+        { utility: { endpoint: 'http://utility', apiKey: '', modelName: 'utility' }, backgroundModel: undefined, importance: 5 },
+    ])('appends the scene with importance $importance (utility set: $utility.modelName, choice: $backgroundModel)', async ({ utility, backgroundModel, importance }) => {
         vi.mocked(mockApi.archive.append).mockResolvedValueOnce({ sceneId: '001' });
         vi.mocked(mockApi.chapters.list).mockResolvedValueOnce([]);
 
-        const state = makeState();
+        const base = makeState();
+        const state = { ...base, settings: { ...base.settings, backgroundModel }, getUtilityEndpoint: () => utility };
         await runPostTurnPipeline(state, makeCallbacks(), ASSISTANT_CONTENT, ALL_MSGS);
 
         expect(mockApi.archive.append).toHaveBeenCalledWith(
             'campaign-1',
             'attack the goblin',
             ASSISTANT_CONTENT,
-            5  // mocked rating 3 is stored on the 1–10 index scale as 2·3 − 1
+            importance
         );
     });
 

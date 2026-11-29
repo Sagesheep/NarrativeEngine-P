@@ -41,8 +41,9 @@ function SlotThinkingPicker({ preset, slot, onChange }: {
 }
 
 export function PresetsTab() {
-  const { settings, addPreset, updatePreset, removePreset } = useAppStore(useShallow(s => ({
+  const { settings, updateSettings, addPreset, updatePreset, removePreset } = useAppStore(useShallow(s => ({
       settings: s.settings,
+      updateSettings: s.updateSettings,
       addPreset: s.addPreset,
       updatePreset: s.updatePreset,
       removePreset: s.removePreset,
@@ -247,6 +248,31 @@ export function PresetsTab() {
                 ))}
               </select>
               <SlotThinkingPicker preset={activePreset} slot="auxiliary" onChange={(slotThinking) => updatePreset(activePreset.id, { slotThinking })} />
+            </div>
+
+            <div>
+              <label className="block text-[10px] text-text-dim uppercase tracking-wider mb-1">Background Jobs After Each Turn</label>
+              <div data-ui="seg" data-testid="background-model" className="flex border border-border overflow-hidden rounded">
+                {([['story', 'Story AI'], ['cheaper', 'Utility / Summarizer']] as const).map(([value, label]) => {
+                  const on = (settings.backgroundModel ?? 'story') === value;
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => updateSettings({ backgroundModel: value })}
+                      className={`flex-1 px-2 py-1.5 text-[10px] uppercase tracking-wider transition-colors focus:outline-none ${on ? 'bg-terminal text-void font-bold' : 'text-text-dim hover:text-text-primary'}`}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-[10px] text-text-dim">
+                Scene importance, event notes, witness notes, NPC name checks and chapter summaries.
+                Utility / Summarizer is cheaper and faster, and falls back to Story AI when neither is set.
+                Applies to every preset.
+              </p>
             </div>
           </div>
 
