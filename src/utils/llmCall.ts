@@ -2,6 +2,7 @@ import type { EndpointConfig, ProviderConfig, ThinkingEffort } from '../types';
 import { getQueueForEndpoint, type LLMCallPriority } from '../services/llm/llmRequestQueue';
 import { getApiFormat, getChatUrl, buildChatHeaders, buildChatBody, extractContent, serviceTierHostOf } from './llmApiHelper';
 import { startUtilityCall, type UtilityCallHandle } from '../services/llm/utilityCallTracker';
+import { routeProvider } from '../services/llm/stepRouting';
 import { recordCacheUsage, type LLMUsage } from '../services/llm/cacheTelemetry';
 import { llmFetch } from '../services/llm/llmFetch';
 import { getBodyMaxTokens, getLearnedOutputCap, parseOutputLimitError, rememberOutputCap, setBodyMaxTokens } from './outputTokenLimit';
@@ -39,6 +40,8 @@ export async function llmCall(
         onResponse?: (data: unknown) => void;
     }
 ): Promise<string> {
+    // The preset may send this step to another slot's model (Settings > Presets > Step routing).
+    provider = routeProvider(opts?.trackingLabel, provider);
     if (!opts?.trackingLabel || !opts?.timeoutMs) {
         return runInner(provider, prompt, opts);
     }

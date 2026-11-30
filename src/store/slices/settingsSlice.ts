@@ -5,6 +5,7 @@ import { get as idbGet } from 'idb-keyval';
 import { decryptSettingsProviders, decryptSettingsPresets } from '../../services/infrastructure/settingsCrypto';
 import { toast } from '../../components/Toast';
 import { applySlotThinking } from './slotThinking';
+import type { RouteSlot } from '../../services/llm/stepRouting';
 
 import { API_BASE as API } from '../../lib/apiBase';
 
@@ -42,6 +43,8 @@ export type SettingsSlice = {
     getActiveStoryEndpoint: () => LLMProvider | undefined;
     getActiveImageEndpoint: () => LLMProvider | undefined;
     getActiveSummarizerEndpoint: () => LLMProvider | undefined;
+    /** The model behind any routable slot, with the slot's thinking level. Undefined when the slot is empty. */
+    getActiveSlotEndpoint: (slot: RouteSlot) => LLMProvider | undefined;
     getActiveUtilityEndpoint: () => LLMProvider | undefined;
     getActiveAuxiliaryEndpoint: () => LLMProvider | undefined;
     getActiveVisionEndpoint: () => LLMProvider | undefined;
@@ -241,6 +244,22 @@ export const createSettingsSlice: StateCreator<SettingsSlice & { activeCampaignI
         return applySlotThinking(s.settings.providers.find(p => p.id === preset.auxiliaryAIProviderId), preset, 'auxiliary');
     },
 
+    getActiveSlotEndpoint: (slot) => {
+        const s = get();
+        const preset = s.getActivePreset();
+        if (!preset) return undefined;
+        const id = {
+            story: preset.storyAIProviderId,
+            summarizer: preset.summarizerAIProviderId,
+            utility: preset.utilityAIProviderId,
+            auxiliary: preset.auxiliaryAIProviderId,
+            custom1: preset.customAI1ProviderId,
+            custom2: preset.customAI2ProviderId,
+        }[slot];
+        if (!id) return undefined;
+        return applySlotThinking(s.settings.providers.find(p => p.id === id), preset, slot);
+    },
+
     getActiveVisionEndpoint: () => {
         const s = get();
         const preset = s.getActivePreset();
@@ -294,6 +313,12 @@ export const createSettingsSlice: StateCreator<SettingsSlice & { activeCampaignI
                 }
                 if (updated.visionAIProviderId === id) {
                     updated.visionAIProviderId = '';
+                }
+                if (updated.customAI1ProviderId === id) {
+                    updated.customAI1ProviderId = '';
+                }
+                if (updated.customAI2ProviderId === id) {
+                    updated.customAI2ProviderId = '';
                 }
                 return updated;
             });

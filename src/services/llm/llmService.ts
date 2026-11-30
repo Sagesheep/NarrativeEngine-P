@@ -7,6 +7,7 @@ import { getChatUrl, getModelsUrl, buildChatHeaders, buildChatBody, getApiFormat
 import { recordCacheUsage, type LLMUsage } from './cacheTelemetry';
 import { llmFetch } from './llmFetch';
 import { startUtilityCall } from './utilityCallTracker';
+import { routeProvider } from './stepRouting';
 import { normalizeStoryTimeoutSeconds } from './timeouts';
 
 const STORY_LABEL = 'story-generation';
@@ -39,6 +40,13 @@ export async function sendMessage(
     /** Debug: what came back for the request passed to onRequestBody. Pairs with it. */
     onResponseBody?: (text: string) => void,
 ) {
+    // The preset may send this step to another slot's model. Callers pass the
+    // original slot's own thinking level; when routed, use the new slot's instead.
+    const routed = routeProvider(trackingLabel ?? STORY_LABEL, provider);
+    if (routed !== provider) {
+        if (thinkingEffort === (provider as EndpointConfig).thinkingEffort) thinkingEffort = (routed as EndpointConfig).thinkingEffort;
+        provider = routed;
+    }
     const format = getApiFormat(provider);
     const url = getChatUrl(provider, { stream: true });
     const headers = buildChatHeaders(provider);

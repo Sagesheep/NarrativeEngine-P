@@ -38,7 +38,7 @@ export type ThinkingEffort = 'off' | 'low' | 'medium' | 'high' | 'max';
 export type ServiceTier = 'flex' | 'priority';
 
 /** Preset slots that carry their own thinking level. Image generation has no thinking. */
-export type ThinkingSlot = 'story' | 'summarizer' | 'utility' | 'auxiliary' | 'vision';
+export type ThinkingSlot = 'story' | 'summarizer' | 'utility' | 'auxiliary' | 'vision' | 'custom1' | 'custom2';
 
 export type EndpointConfig = {
     endpoint: string;
@@ -155,6 +155,16 @@ export type AIPreset = {
      *  + appearance prose). Optional: unset means the "Read Image" action is unavailable.
      *  Must point at a multimodal model; see services/vision/describeImage.ts. */
     visionAIProviderId?: string;
+    /** Two spare slots the player can point any step at (see `stepRoutes`). */
+    customAI1ProviderId?: string;
+    customAI2ProviderId?: string;
+    /** Optional display names for the custom slots, e.g. "Seal AI". */
+    customAI1Name?: string;
+    customAI2Name?: string;
+    /** Per-step model routing: tracking label -> slot. A step with no entry keeps
+     *  the slot its code picks; a route to an empty slot falls back the same way.
+     *  See services/llm/stepRouting.ts. */
+    stepRoutes?: Partial<Record<string, 'story' | 'summarizer' | 'utility' | 'auxiliary' | 'custom1' | 'custom2'>>;
     /** Thinking level per slot. Unset for a slot means the provider's legacy level.
      *  A per-call `thinkingEffort` (e.g. `'off'` on short JSON calls) still wins. */
     slotThinking?: Partial<Record<ThinkingSlot, ThinkingEffort>>;
