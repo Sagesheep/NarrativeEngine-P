@@ -2,14 +2,14 @@ import { useAppStore } from './useAppStore';
 import {
     loadCampaignState, getLoreChunks, getNPCLedger,
     loadArchiveIndex, loadTimeline, loadChapters, loadEntities,
-    loadDivergenceRegister, saveDivergenceRegister, saveChapters,
+    loadDivergenceRegister, saveDivergenceRegister,
     saveNPCLedger, saveCampaignState,
 } from './campaignStore';
 import { loadRelationshipMemories, markRelationshipMemoriesLoaded } from './relationshipMemoryStore';
 import { clearRelationshipStanceCache } from '../services/npc/relationshipStance';
 import { DEFAULT_CONTEXT, DEFAULT_CONDENSER } from '../services/campaignInit';
 import { migrateLegacyContext } from '../types';
-import type { GameContext, ArchiveChapter, ArchiveIndexEntry, DivergenceRegister, DivergenceEntry, ChatMessage, RelationshipMemoryRecord } from '../types';
+import type { GameContext, ArchiveIndexEntry, DivergenceRegister, DivergenceEntry, ChatMessage, RelationshipMemoryRecord } from '../types';
 import { migrateV1ToV2 } from '../services/campaign-state/divergenceRegister';
 import { migratePCIntoContext } from '../services/character/migratePC';
 import { retireLegacyNpcFields } from '../services/npc/retireLegacyFields';
@@ -103,21 +103,6 @@ async function hydrateModTablesFromServer(campaignId: string): Promise<Record<st
         // continues; the Extensions screen will show the fault on next refresh.
         return {};
     }
-}
-
-function backfillSceneIds(chapters: ArchiveChapter[]): { chapters: ArchiveChapter[]; changed: boolean } {
-    let changed = false;
-    const updated = chapters.map(ch => {
-        if (ch.sceneIds && ch.sceneIds.length > 0) return ch;
-        const startNum = parseInt(ch.sceneRange[0], 10);
-        const endNum = parseInt(ch.sceneRange[1], 10);
-        const ids = Array.from({ length: endNum - startNum + 1 }, (_, i) =>
-            String(startNum + i).padStart(3, '0')
-        );
-        changed = true;
-        return { ...ch, sceneIds: ids };
-    });
-    return { chapters: updated, changed };
 }
 
 /**
@@ -310,16 +295,13 @@ export async function hydrateCampaign(campaignId: string) {
         register = divReg;
     }
 
-    // Backfill sceneIds on chapters missing the field
-    const { chapters: backfilled, changed: sceneIdsChanged } = backfillSceneIds(chapters ?? []);
-    if (sceneIdsChanged) {
-        console.log('[Hydrator] Backfilled sceneIds on chapters');
-        try { await saveChapters(campaignId, backfilled); } catch (e) {
-            console.warn('[Hydrator] Failed to save backfilled chapters:', e);
-        }
-    }
+    // Each chapter's `sceneIds` comes from the server, which matches it to the
+    // scenes inside the chapter's range on every read (chapterFitting.hydrateChapters).
+    // Filling it here froze it: an empty list got the range as it was at load, often
+    // just the open chapter's first scene, and appends never updated it again.
+    const loadedChapters = chapters ?? [];
     // Checked against the chapters just loaded; never fails the hydrate (an empty list on error).
-    const books = await api.books.list(campaignId, backfilled);
+    const books = await api.books.list(campaignId, loadedChapters);
 
     // WO-A rewrite 2 §2: one-time migration of legacy `isPC` row from npcLedger
     // into `context.playerCharacter`. Idempotent — no-op on already-migrated
@@ -393,7 +375,7 @@ export async function hydrateCampaign(campaignId: string) {
         locationLedger: locations ?? [],
         archiveIndex: archiveIndex ?? [],
         timeline: timeline ?? [],
-        chapters: backfilled,
+        chapters: loadedChapters,
         books,
         entities: entities ?? [],
         divergenceRegister: register,

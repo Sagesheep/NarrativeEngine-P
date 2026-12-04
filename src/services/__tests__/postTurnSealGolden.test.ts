@@ -224,4 +224,28 @@ describe('WO-P1-03 — runCombinedSeal golden (byte-identical pre/post hoist)', 
             expect.objectContaining({ title: 'Sealed Chapter', invalidated: false, sceneIds: ['001', '002', '003'] })
         );
     });
+
+    it('seals every scene in the range, not a stored scene list frozen at the first scene', async () => {
+        // The live bug: a chapter loaded while it held only its first scene kept
+        // sceneIds ['001'] as it grew, and sealing it read one scene of the three.
+        const stale = { ...CHAPTER, sceneIds: ['001'] } as ArchiveChapter;
+        await runCombinedSeal(SEAL_PROVIDER, stale, 'camp_test', makeState(), makeCallbacks(), true, makeSealInputs());
+        expect(mockApi.archive.fetchScenes).toHaveBeenCalledWith('camp_test', ['001', '002', '003']);
+        const sealArgs = sealChapterCombinedMock.mock.calls[0];
+        expect((sealArgs[1] as { sceneId: string }[]).map(s => s.sceneId)).toEqual(['001', '002', '003']);
+        expect(sealArgs[4]).toEqual(['001', '002', '003']);
+        expect(mockApi.chapters.update).toHaveBeenCalledWith(
+            'camp_test', 'CH01', expect.objectContaining({ sceneIds: ['001', '002', '003'] }),
+        );
+    });
+
+    it('leaves a deleted scene out of the sealed scene list', async () => {
+        mockApi.archive.fetchScenes.mockResolvedValueOnce([
+            { sceneId: '003', content: 'Scene three text.' },
+            { sceneId: '001', content: 'Scene one text.' },
+        ]);
+        await runCombinedSeal(SEAL_PROVIDER, CHAPTER, 'camp_test', makeState(), makeCallbacks(), true, makeSealInputs());
+        const sealArgs = sealChapterCombinedMock.mock.calls[0];
+        expect(sealArgs[4]).toEqual(['001', '003']);
+    });
 });

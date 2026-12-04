@@ -406,15 +406,20 @@ export async function runCombinedSeal(
     },
     modelCall?: SealModelCall,
 ): Promise<void> {
+    // The scenes are the ones inside the chapter's range, never its stored
+    // `sceneIds`: that list could be frozen at the scene the chapter had when the
+    // campaign was loaded, and sealing from it summarized one scene of twenty-five.
+    // The archive returns only scenes that exist, so a deleted one drops out here.
     const startNum = parseInt(chapter.sceneRange[0], 10);
     const endNum = parseInt(chapter.sceneRange[1], 10);
-    const sceneIds = chapter.sceneIds?.length > 0
-        ? chapter.sceneIds
-        : Array.from({ length: endNum - startNum + 1 }, (_, i) =>
-            String(startNum + i).padStart(3, '0')
-        );
+    const rangeIds = Array.from({ length: Math.max(0, endNum - startNum + 1) }, (_, i) =>
+        String(startNum + i).padStart(3, '0')
+    );
 
-    const scenes = await api.archive.fetchScenes(activeCampaignId, sceneIds);
+    const scenes = (await api.archive.fetchScenes(activeCampaignId, rangeIds))
+        .slice()
+        .sort((a, b) => parseInt(a.sceneId, 10) - parseInt(b.sceneId, 10));
+    const sceneIds = scenes.length > 0 ? scenes.map(s => s.sceneId) : rangeIds;
     // WO-P1-03: was `useAppStore.getState().npcLedger ?? []` (the :489 read).
     const npcLedger = sealInputs.npcLedger;
     const npcData = npcLedger.map(n => ({

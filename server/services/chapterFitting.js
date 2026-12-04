@@ -99,8 +99,26 @@ export function formatChapterId(num) {
 
 // ─── Honest counts ──────────────────────────────────────────────────────────
 
+/** The ids of the scenes in `sceneNums` that fall inside [startId, endId], in order. */
+export function sceneIdsInRange(sceneNums, startId, endId) {
+    const start = parseSceneNum(startId);
+    const end = parseSceneNum(endId);
+    if (start === null || end === null) return [];
+    return sceneNums.filter(n => n >= start && n <= end).map(formatSceneId);
+}
+
 /**
- * Recompute every chapter's `sceneCount` from the scenes that actually exist.
+ * Recompute every chapter's `sceneCount` and `sceneIds` from the scenes that
+ * actually exist inside its range.
+ *
+ * `sceneIds` used to be stored once and never updated: loading a campaign filled
+ * an empty list from the range as it was then (often just the open chapter's
+ * first scene), and appends only moved the range. Sealing and regenerating read
+ * that list, so a chapter of 25 scenes was summarized from one. The range is the
+ * truth on desktop; the list now follows it on every read.
+ *
+ * A sealed, summarized chapter whose stored list left out scenes it holds was
+ * summarized without them, so it is marked `invalidated` for the Repair button.
  *
  * Non-destructive: ranges are left exactly as they are, so this is safe to run
  * on every read. A brand-new empty chapter carries a placeholder range like
@@ -114,10 +132,18 @@ export function formatChapterId(num) {
 export function hydrateChapters(chapters, sceneNums) {
     let changed = false;
     const hydrated = (chapters ?? []).map(ch => {
-        const count = countScenesInRange(sceneNums, ch?.sceneRange?.[0], ch?.sceneRange?.[1]);
-        if (ch?.sceneCount === count) return ch;
+        const ids = sceneIdsInRange(sceneNums, ch?.sceneRange?.[0], ch?.sceneRange?.[1]);
+        const stored = Array.isArray(ch?.sceneIds) ? ch.sceneIds : [];
+        const idsMatch = stored.length === ids.length && stored.every((id, i) => id === ids[i]);
+        if (ch?.sceneCount === ids.length && idsMatch) return ch;
         changed = true;
-        return { ...ch, sceneCount: count };
+        const next = { ...ch, sceneCount: ids.length, sceneIds: ids };
+        const storedNums = new Set(stored.map(parseSceneNum));
+        const summarized = typeof ch?.summary === 'string' && ch.summary.trim().length > 0;
+        if (ch?.sealedAt && summarized && stored.length > 0 && ids.some(id => !storedNums.has(parseSceneNum(id)))) {
+            next.invalidated = true;
+        }
+        return next;
     });
     return { chapters: hydrated, changed };
 }
@@ -125,8 +151,8 @@ export function hydrateChapters(chapters, sceneNums) {
 /**
  * Repair chapters after a scene was deleted.
  *
- * Recomputes counts, drops the dead id from `sceneIds` (empty on desktop, but
- * populated on saves that originated elsewhere), and marks any chapter that
+ * Recomputes counts, drops the dead id from `sceneIds` (which `hydrateChapters`
+ * keeps matched to the range), and marks any chapter that
  * actually lost a scene `invalidated` — its summary now describes prose that no
  * longer exists, which is what the per-chapter Repair button is for.
  *
@@ -174,8 +200,8 @@ export function repairChaptersAfterSceneDelete(chapters, sceneNums, deletedScene
  *
  * Deliberately not keyed on `sealedAt`: a chapter with no scenes and no written
  * prose has no historical record to protect, sealed or not. Deliberately not
- * keyed on `sceneIds` either, since that array is empty on every desktop
- * chapter and would make this vacuously true.
+ * keyed on `sceneIds` either, which older saves left empty or stale on many
+ * chapters, so it is not a reliable signal of emptiness.
  *
  * Expects a hydrated chapter — `sceneCount` must be the real count, or this
  * reports a drifted chapter as non-empty forever.
@@ -273,6 +299,7 @@ export function computeRefit(chapters, sceneNums, size = CHAPTER_SCENE_TARGET) {
             ...(existing[i] ?? blankChapter()),
             sceneRange: [formatSceneId(chunk[0]), formatSceneId(chunk[chunk.length - 1])],
             sceneCount: chunk.length,
+            sceneIds: chunk.map(formatSceneId),
         };
 
         if (isTrailingPartial) {
@@ -293,7 +320,7 @@ export function computeRefit(chapters, sceneNums, size = CHAPTER_SCENE_TARGET) {
         const nextSceneId = formatSceneId(sceneNums[sceneNums.length - 1] + 1);
         const currentTail = existing[chunks.length];
         const reusable = currentTail && (currentTail.sceneCount ?? 0) === 0 && !currentTail.sealedAt;
-        const tail = { ...(reusable ? currentTail : blankChapter()), sceneRange: [nextSceneId, nextSceneId], sceneCount: 0 };
+        const tail = { ...(reusable ? currentTail : blankChapter()), sceneRange: [nextSceneId, nextSceneId], sceneCount: 0, sceneIds: [] };
         delete tail.sealedAt;
         fitted.push(tail);
     }

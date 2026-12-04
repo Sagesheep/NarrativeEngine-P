@@ -96,11 +96,47 @@ describe('hydrateChapters', () => {
         expect(chapters[0].sceneCount).toBe(3);
     });
 
-    it('reports no change when counts already match', () => {
+    it('reports no change when counts and scene lists already match', () => {
         const nums = sceneNumbersFromIndex(idx([1, 2, 3]));
-        const stored = [chapter('CH01', 1, 3)];
-        const { changed } = hydrateChapters(stored, nums);
+        const stored = [chapter('CH01', 1, 3, { sceneIds: ['001', '002', '003'] })];
+        const { chapters, changed } = hydrateChapters(stored, nums);
         expect(changed).toBe(false);
+        expect(chapters[0]).toBe(stored[0]);
+    });
+
+    it('fills the scene list from the scenes inside the range', () => {
+        const nums = sceneNumbersFromIndex(idx([1, 2, 4]));
+        const { chapters, changed } = hydrateChapters([chapter('CH01', 1, 4)], nums);
+        expect(changed).toBe(true);
+        expect(chapters[0].sceneIds).toEqual(['001', '002', '004']);
+    });
+
+    it('grows a scene list frozen at the first scene of the open chapter', () => {
+        // The live bug: loading the campaign while the open chapter held only 051
+        // stored ['051']; appends moved the range to 075 but never the list, so the
+        // seal summarized one scene of twenty-five.
+        const nums = sceneNumbersFromIndex(idx([...Array(25)].map((_, i) => i + 51)));
+        const stored = [chapter('CH03', 51, 75, { sceneIds: ['051'] })];
+        const { chapters } = hydrateChapters(stored, nums);
+        expect(chapters[0].sceneIds).toHaveLength(25);
+        expect(chapters[0].sceneIds[24]).toBe('075');
+        expect(chapters[0].invalidated).toBeUndefined(); // open, no summary yet
+    });
+
+    it('flags a summarized chapter that was sealed without some of its scenes', () => {
+        const nums = sceneNumbersFromIndex(idx([26, 27, 28, 29, 30]));
+        const stored = [chapter('CH02', 26, 30, { sealedAt: 1, summary: 'Old.', sceneIds: ['026', '027', '028'] })];
+        const { chapters } = hydrateChapters(stored, nums);
+        expect(chapters[0].sceneIds).toEqual(['026', '027', '028', '029', '030']);
+        expect(chapters[0].invalidated).toBe(true);
+    });
+
+    it('does not flag a chapter whose list only named a deleted scene', () => {
+        const nums = sceneNumbersFromIndex(idx([1, 3]));
+        const stored = [chapter('CH01', 1, 3, { sealedAt: 1, summary: 'Ok.', sceneIds: ['001', '002', '003'], sceneCount: 2 })];
+        const { chapters } = hydrateChapters(stored, nums);
+        expect(chapters[0].sceneIds).toEqual(['001', '003']);
+        expect(chapters[0].invalidated).toBeUndefined();
     });
 
     it('leaves a new empty chapter its placeholder range', () => {
