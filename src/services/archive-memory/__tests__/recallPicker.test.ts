@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { applyRecallPicks, buildRecallPickerPrompt, parseRecallPicks, runRecallPicker } from '../recallPicker';
+import { applyRecallPicks, buildRecallPickerPrompt, parseRecallPicks, PICKER_RETRY_TIMEOUT_MS, runRecallPicker } from '../recallPicker';
 
 const candidates = ['101', '202', '303'].map(sceneId => ({ sceneId, line: `Scene ${sceneId} happened.` }));
 
@@ -48,13 +48,31 @@ describe('runRecallPicker', () => {
         expect(modelCall.mock.calls[0][0]).toMatchObject({ thinkingEffort: 'off', trackingLabel: 'recall-picker' });
     });
 
-    it('gives up after the timeout so the turn is not held', async () => {
+    it('gives a retry its own longer deadline', async () => {
+        const modelCall = vi.fn().mockResolvedValue({ content: '[1]' });
+        await runRecallPicker({ userMessage: 'q', lastReply: '', candidates, modelCall, timeoutMs: 5000 });
+        expect(modelCall.mock.calls[0][0]).toMatchObject({ timeoutMs: 5000, retryTimeoutMs: PICKER_RETRY_TIMEOUT_MS });
+    });
+
+    it('does not cut off a slow answer before a retry could finish', async () => {
+        vi.useFakeTimers();
+        let answer: (v: { content: string }) => void = () => {};
+        const modelCall = vi.fn(() => new Promise<{ content: string }>((resolve) => { answer = resolve; }));
+        const pending = runRecallPicker({ userMessage: 'q', lastReply: '', candidates, modelCall, timeoutMs: 5000 });
+        await vi.advanceTimersByTimeAsync(5000 + 10000);
+        answer({ content: '[1]' });
+        expect(await pending).toEqual(['101']);
+        vi.useRealTimers();
+    });
+
+    it('gives up at the backstop so the turn is not held forever', async () => {
         vi.useFakeTimers();
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const modelCall = vi.fn(() => new Promise<never>(() => {}));
         const pending = runRecallPicker({ userMessage: 'q', lastReply: '', candidates, modelCall, timeoutMs: 5000 });
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(5000 + PICKER_RETRY_TIMEOUT_MS);
         expect(await pending).toBeNull();
+        vi.useRealTimers();
     });
 
     it('returns null with no model to ask', async () => {

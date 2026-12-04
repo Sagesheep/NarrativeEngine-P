@@ -37,6 +37,13 @@ export async function llmCall(
         trackingLabel?: string;
         /** Soft deadline in ms. On expiry, rejects with UtilityTimeoutError. Caller should fall back. */
         timeoutMs?: number;
+        /**
+         * The deadline a retry gets, counted from when it starts, after a reply was cut
+         * off by its token budget (a model that reasoned past `maxTokens`). Missing means
+         * a fresh `timeoutMs`. The retry used to get only what the first try left, so
+         * a 5 s call that spent 4 s reasoning was cancelled a second into its retry.
+         */
+        retryTimeoutMs?: number;
         onResponse?: (data: unknown) => void;
     }
 ): Promise<string> {
@@ -60,7 +67,8 @@ export async function llmCall(
         ? AbortSignal.any([opts.signal, ownAbort.signal])
         : ownAbort.signal;
 
-    const inner = runInner(provider, prompt, { ...opts, signal: combinedSignal }, handle);
+    const retryMs = opts.retryTimeoutMs ?? opts.timeoutMs;
+    const inner = runInner(provider, prompt, { ...opts, signal: combinedSignal }, handle, () => handle.resetDeadline(retryMs));
 
     try {
         const result = await Promise.race([
@@ -99,6 +107,8 @@ async function runInner(
         onResponse?: (data: unknown) => void;
     },
     call?: UtilityCallHandle,
+    /** Called as a cut-off reply is retried, to give the retry its own deadline. */
+    onTruncationRetry?: () => void,
 ): Promise<string> {
     const url = getChatUrl(provider);
     const headers = buildChatHeaders(provider);
@@ -205,6 +215,7 @@ async function runInner(
             // handing the caller an empty or half-written answer.
             truncationRetried = true;
             warn(`${problem}. Retrying with max_tokens=${plan.maxTokens}, thinking effort ${plan.thinkingEffort ?? 'default'}.`);
+            onTruncationRetry?.();
             sentEffort = plan.thinkingEffort;
             body = buildBody(plan.maxTokens, plan.thinkingEffort);
             // buildChatBody may add a thinking reserve on top; never go below the plan.

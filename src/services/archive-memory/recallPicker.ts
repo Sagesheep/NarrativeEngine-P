@@ -16,6 +16,12 @@ export const PICKER_CANDIDATES = 30;
 export const PICKER_MAX_PICKS = 5;
 /** The turn waits for the picker; past this it goes ahead in the engine's order. */
 export const PICKER_TIMEOUT_MS = 5000;
+/**
+ * The deadline for the picker's second try, counted from when it starts. A model
+ * that reasons although asked not to (GLM Flash) uses up the first try's tokens and
+ * is retried with more room; that retry needs real time, not what the first try left.
+ */
+export const PICKER_RETRY_TIMEOUT_MS = 15000;
 /** How much of the GM's last reply the picker sees, from its end. */
 const LAST_REPLY_CHARS = 1200;
 
@@ -77,15 +83,21 @@ export async function runRecallPicker(params: {
     const controller = new AbortController();
     // Thinking off: a short list of numbers. A thinking endpoint left at its own effort
     // can spend the whole budget reasoning and return nothing.
-    const request = { temperature: 0, priority: 'high' as const, maxTokens: 60, thinkingEffort: 'off' as const, signal: controller.signal, trackingLabel: 'recall-picker', timeoutMs };
+    const retryTimeoutMs = Math.max(PICKER_RETRY_TIMEOUT_MS, timeoutMs);
+    const request = { temperature: 0, priority: 'high' as const, maxTokens: 60, thinkingEffort: 'off' as const, signal: controller.signal, trackingLabel: 'recall-picker', timeoutMs, retryTimeoutMs };
 
+    // The model call holds the deadlines: `timeoutMs` for the first try, a fresh
+    // `retryTimeoutMs` for a retry. This timer is only the backstop for a call path
+    // that does not enforce them, so it waits for both; ending at `timeoutMs` cut
+    // every retry off ("signal is aborted without reason").
+    const backstopMs = timeoutMs + retryTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<null>((resolve) => {
         timer = setTimeout(() => {
             controller.abort();
-            console.warn(`[RecallPicker] No answer within ${timeoutMs} ms; keeping the engine's order.`);
+            console.warn(`[RecallPicker] No answer within ${backstopMs} ms; keeping the engine's order.`);
             resolve(null);
-        }, timeoutMs);
+        }, backstopMs);
     });
     const call = (async () => {
         try {

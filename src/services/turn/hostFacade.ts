@@ -47,6 +47,8 @@ export type ModelRequest = {
     priority?: LLMCallPriority;
     trackingLabel?: string;
     timeoutMs?: number;
+    /** Deadline for the retry after a reply cut off by its token budget; missing = a fresh `timeoutMs` (see llmCall). */
+    retryTimeoutMs?: number;
     thinkingEffort?: ThinkingEffort;
 };
 
@@ -538,6 +540,7 @@ export function buildHostFacade(
             thinkingEffort: request.thinkingEffort,
             trackingLabel: request.trackingLabel,
             timeoutMs: request.timeoutMs,
+            retryTimeoutMs: request.retryTimeoutMs,
         });
         return { content };
     };
