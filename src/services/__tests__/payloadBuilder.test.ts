@@ -866,6 +866,51 @@ describe('buildPayload — scenario 9: smart bookkeeping vs legacy', () => {
         expect(allContent).toContain('[CHARACTER]');
     });
 
+    it('the Character Ledger sheet (playerCharacter) reaches the GM alongside the smart-bookkeeping stub', () => {
+        const ctx = {
+            ...baseContext(),
+            smartBookkeepingActive: true,
+            characterProfileData: {
+                name: 'Wilk', race: '', class: '', level: 1, hp: { current: 20, max: 20 },
+                stats: {}, skills: [], abilities: [], traits: [], notes: '',
+            },
+            inventoryItems: [],
+            playerCharacter: {
+                id: 'pc1', name: 'Wilk', aliases: '', appearance: 'Wiry netrunner, chrome left arm, shaved head',
+                faction: 'Voodoo Boys', storyRelevance: 'Ex-Arasaka sysadmin on the run', status: 'Alive',
+                voice: 'Clipped, sardonic', personality: 'Paranoid but loyal', exampleOutput: '', isPC: true,
+                wants: { short: ['Find a ripperdoc'], medium: [], long: 'Erase his corporate past' },
+            },
+        } as unknown as GameContext;
+
+        const result = buildPayload({ settings: baseSettings(), context: ctx, history: [], userMessage: 'I look in the mirror.' });
+        const allContent = result.messages.map(m => m.content as string).join('\n');
+        expect(allContent).toContain('[CHARACTER]');
+        expect(allContent).toContain('[PLAYER CHARACTER SHEET — Wilk');
+        expect(allContent).toContain('Appearance: Wiry netrunner, chrome left arm, shaved head');
+        expect(allContent).toContain('Personality: Paranoid but loyal');
+        expect(allContent).toContain('Voice: Clipped, sardonic');
+        expect(allContent).toContain('Background: Ex-Arasaka sysadmin on the run');
+        expect(allContent).toContain('Goal: Erase his corporate past');
+    });
+
+    it('a name-only playerCharacter adds no sheet block', () => {
+        const ctx = {
+            ...baseContext(),
+            smartBookkeepingActive: true,
+            characterProfileData: {
+                name: 'Wilk', race: '', class: '', level: 1, hp: { current: 20, max: 20 },
+                stats: {}, skills: [], abilities: [], traits: [], notes: '',
+            },
+            inventoryItems: [],
+            playerCharacter: { id: 'pc1', name: 'Wilk', aliases: '', appearance: '', faction: '', storyRelevance: '', status: 'Alive', voice: '', personality: '', exampleOutput: '', isPC: true },
+        } as unknown as GameContext;
+
+        const result = buildPayload({ settings: baseSettings(), context: ctx, history: [], userMessage: 'Hi' });
+        const allContent = result.messages.map(m => m.content as string).join('\n');
+        expect(allContent).not.toContain('PLAYER CHARACTER SHEET');
+    });
+
     it('smart bookkeeping: [INVENTORY] block appears when inventoryCategories provided and items exist', () => {
         const ctx = {
             ...baseContext(),

@@ -10,6 +10,8 @@ import { fitBlock } from './fitToBudget';
 import { connectionBand } from '../locationParser';
 import { formatDayRange } from '../location/distance';
 import { travelUnitWords } from '../location/travelUnit';
+import { clipLine } from '../npc/npcFieldLimits';
+import { describeHex } from '../npc/agency/agencyBands';
 
 export function buildVolatile(opts: {
     context: GameContext;
@@ -36,11 +38,12 @@ export function buildVolatile(opts: {
     let characterBlock = '';
     let inventoryBlock = '';
     let profileBlock = '';
+    let sheetBlock = '';
     let notebookBlock = '';
     let locationBlock = '';
     let travelBlockStr = '';
     const cappedStateTokens = () =>
-        [characterBlock, inventoryBlock, profileBlock, notebookBlock].reduce((sum, s) => sum + (s ? countTokens(s) : 0), 0);
+        [characterBlock, sheetBlock, inventoryBlock, profileBlock, notebookBlock].reduce((sum, s) => sum + (s ? countTokens(s) : 0), 0);
 
     const hasSmart = context.smartBookkeepingActive;
     const hasStructured = (context.inventoryItems?.length ?? 0) > 0 || context.characterProfileData?.name;
@@ -110,6 +113,16 @@ export function buildVolatile(opts: {
                 profileBlock = profileSceneTag ? `${profileSceneTag}\n${profileText}` : profileText;
                 volatileParts.push(profileBlock);
             }
+        }
+    }
+    // The Character Ledger's Sheet tab (context.playerCharacter). Since the PC left
+    // npcLedger (c0326507) nothing else carries who the player is — appearance,
+    // personality, voice, background, wants — so it rides both branches above.
+    {
+        const sheet = buildPcSheetBlock(context.playerCharacter);
+        if (sheet) {
+            sheetBlock = sheet;
+            volatileParts.push(sheetBlock);
         }
     }
     if (!hasSmart && context.inventoryActive && context.inventory) {
@@ -206,6 +219,7 @@ export function buildVolatile(opts: {
         const trims: [() => string, (s: string) => void][] = [
             [() => inventoryBlock, s => { inventoryBlock = s; }],
             [() => profileBlock, s => { profileBlock = s; }],
+            [() => sheetBlock, s => { sheetBlock = s; }],
             [() => characterBlock, s => { characterBlock = s; }],
         ];
         for (const [get, set] of trims) {
@@ -217,13 +231,14 @@ export function buildVolatile(opts: {
             replacePart(current, fitted);
             set(fitted);
         }
-        collector.addTrace({ source: 'Current State', classification: 'volatile_state', tokens: cappedStateTokens(), reason: `Trimmed from ${before} t to fit the Current State allowance (${budgetVolatile} t): notebook, then inventory, then profile`, included: true, position: 'system_dynamic' });
+        collector.addTrace({ source: 'Current State', classification: 'volatile_state', tokens: cappedStateTokens(), reason: `Trimmed from ${before} t to fit the Current State allowance (${budgetVolatile} t): notebook, then inventory, then profile, then character sheet`, included: true, position: 'system_dynamic' });
     }
 
     const volatileContent = volatileParts.join('\n\n');
     const volatileTokens = countTokens(volatileContent);
     // WO-I: per-module trace rows with previews (was one lumped row).
     if (characterBlock) collector.addTrace({ source: 'Character Stub', classification: 'volatile_state', tokens: countTokens(characterBlock), reason: 'Smart bookkeeping character stub', included: true, position: 'system_dynamic', preview: characterBlock });
+    if (sheetBlock) collector.addTrace({ source: 'Character Sheet', classification: 'volatile_state', tokens: countTokens(sheetBlock), reason: 'Character Ledger sheet (appearance, personality, voice, wants)', included: true, position: 'system_dynamic', preview: sheetBlock });
     if (inventoryBlock) collector.addTrace({ source: 'Inventory', classification: 'volatile_state', tokens: countTokens(inventoryBlock), reason: 'Player inventory', included: true, position: 'system_dynamic', preview: inventoryBlock });
     if (profileBlock) collector.addTrace({ source: 'Player Profile', classification: 'volatile_state', tokens: countTokens(profileBlock), reason: hasSmart ? 'Recommender-selected profile fields' : 'Scene-selected PC traits', included: true, position: 'system_dynamic', preview: profileBlock });
     if (notebookBlock) collector.addTrace({ source: 'Scene Notebook', classification: 'volatile_state', tokens: countTokens(notebookBlock), reason: 'Volatile working memory notebook', included: true, position: 'system_dynamic', preview: notebookBlock });
@@ -417,6 +432,34 @@ export function buildPcKitLine(pc: PlayerCharacter | null | undefined, npcLedger
     return segments.length > 0 ? segments.join(' | ') : '';
 }
 
+/**
+ * The Character Ledger's Sheet tab as a prompt block. Returns '' when the PC has
+ * nothing beyond a name (the [CHARACTER] stub already carries that). The
+ * signature kit is left out: buildPcKitLine sends it with the stub/profile.
+ */
+export function buildPcSheetBlock(pc: PlayerCharacter | null | undefined): string {
+    if (!pc) return '';
+    const lines: string[] = [];
+    const add = (label: string, text: string | undefined, max: number) => {
+        const clipped = clipLine(text, max);
+        if (clipped) lines.push(`${label}: ${clipped}`);
+    };
+    add('Aliases', pc.aliases, 80);
+    add('Appearance', pc.appearance, 400);
+    add('Personality', pc.personality, 300);
+    if (pc.personalityHex) lines.push(`Temperament: ${describeHex(pc.personalityHex)}`);
+    if (pc.traits?.length) lines.push(`Traits: ${pc.traits.join(', ')}`);
+    add('Voice', pc.voice, 160);
+    add('Faction', pc.faction, 120);
+    add('Background', pc.storyRelevance, 300);
+    if (pc.status && pc.status !== 'Alive') add('Status', pc.status, 60);
+    add('Wants now', pc.wants?.short?.[0], 120);
+    add('Pursuing', pc.wants?.medium?.[0], 120);
+    add('Goal', pc.wants?.long, 160);
+    if (lines.length === 0) return '';
+    const name = clipLine(pc.name, 60) || 'Unnamed';
+    return `[PLAYER CHARACTER SHEET — ${name}, played by the human. Describe them consistently with this; never decide their actions or words]\n${lines.join('\n')}`;
+}
 
 export function buildMapDiscoveriesBlock(context: GameContext): string {
     const data = context.mapDiscoveries;
