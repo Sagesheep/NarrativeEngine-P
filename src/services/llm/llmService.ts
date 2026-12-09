@@ -1,9 +1,9 @@
 import { applyInjections, injectionTrigger, activeInjections, injectionText } from '../payload/promptInjections';
 import { countTokens } from '../infrastructure/tokenizer';
-import type { EndpointConfig, ProviderConfig, SamplingConfig, ThinkingEffort } from '../../types';
+import type { EndpointConfig, LLMProvider, ProviderConfig, SamplingConfig, ThinkingEffort } from '../../types';
 import { uid } from '../../utils/uid';
 import { getQueueForEndpoint } from './llmRequestQueue';
-import { getChatUrl, getModelsUrl, buildChatHeaders, buildChatBody, getApiFormat, extractStreamDelta, extractStreamToolCall, serviceTierHostOf } from '../../utils/llmApiHelper';
+import { getChatUrl, getModelsUrl, buildChatHeaders, buildChatBody, getApiFormat, extractStreamDelta, extractStreamToolCall, extractFullReply, serviceTierHostOf } from '../../utils/llmApiHelper';
 import { recordCacheUsage, type LLMUsage } from './cacheTelemetry';
 import { llmFetch } from './llmFetch';
 import { startUtilityCall } from './utilityCallTracker';
@@ -48,7 +48,9 @@ export async function sendMessage(
         provider = routed;
     }
     const format = getApiFormat(provider);
-    const url = getChatUrl(provider, { stream: true });
+    // The provider's "Enable Streaming" toggle. Unset means on.
+    const streaming = (provider as LLMProvider).streamingEnabled !== false;
+    const url = getChatUrl(provider, { stream: streaming });
     const headers = buildChatHeaders(provider);
 
     // Hoisted out of the try block so the catch can see them for terminal-state classification.
@@ -98,7 +100,7 @@ export async function sendMessage(
                 throw new Error('This request plus prompt injections exceeds the context budget. Shorten the injections or start a new turn to refit history.');
             }
         }
-        const payload = buildChatBody(provider, requestMessages, { stream: true, tools: tools ?? [], sampling, thinkingEffort });
+        const payload = buildChatBody(provider, requestMessages, { stream: streaming, tools: tools ?? [], sampling, thinkingEffort });
 
         // Gemini auth: append ?key= to URL
         let fetchUrl = url;
@@ -133,104 +135,118 @@ export async function sendMessage(
                 return;
             }
 
-            const reader = res.body?.getReader();
-            if (!reader) {
-                streamSettled = true;
-                trackerHandle.settleError('error', 'No readable stream in response');
-                onError('No readable stream in response');
-                return;
-            }
-
-            const decoder = new TextDecoder();
-            let buffer = '';
             let streamUsage: LLMUsage | undefined;
 
             let tcId = '';
             let tcName = '';
             let tcArgs = '';
 
-            while (true) {
-                const { done, value } = await reader.read();
-                if (done) break;
+            if (!streaming) {
+                // Streaming off: one JSON reply, shown all at once.
+                const data = await res.json();
+                trackerHandle.recordResponseCost(data);
+                streamUsage = (data as { usage?: LLMUsage }).usage;
+                const reply = extractFullReply(data, provider);
+                fullText = reply.text;
+                reasoningContent = reply.reasoning;
+                if (reasoningContent) onReasoning?.(reasoningContent);
+                if (reply.toolCall) ({ id: tcId, name: tcName, arguments: tcArgs } = reply.toolCall);
+                if (fullText) onChunk(fullText);
+            } else {
+                const reader = res.body?.getReader();
+                if (!reader) {
+                    streamSettled = true;
+                    trackerHandle.settleError('error', 'No readable stream in response');
+                    onError('No readable stream in response');
+                    return;
+                }
 
-                // Rolling idle timeout: each chunk resets the tracker deadline so a slow-but-
-                // streaming reply isn't killed mid-token. EXTEND from the UI pushes it further.
-                trackerHandle.resetDeadline(idleTimeoutMs);
+                const decoder = new TextDecoder();
+                let buffer = '';
 
-                buffer += decoder.decode(value, { stream: true });
-                const lines = buffer.split('\n');
-                buffer = lines.pop() || '';
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
 
-                for (const line of lines) {
-                    const trimmed = line.trim();
-                    if (!trimmed) continue;
+                    // Rolling idle timeout: each chunk resets the tracker deadline so a slow-but-
+                    // streaming reply isn't killed mid-token. EXTEND from the UI pushes it further.
+                    trackerHandle.resetDeadline(idleTimeoutMs);
 
-                    if (format === 'ollama') {
-                        try {
-                            const parsed = JSON.parse(trimmed);
-                            if (parsed.message?.content) {
-                                fullText += parsed.message.content;
-                                onChunk(fullText);
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        const trimmed = line.trim();
+                        if (!trimmed) continue;
+
+                        if (format === 'ollama') {
+                            try {
+                                const parsed = JSON.parse(trimmed);
+                                if (parsed.message?.content) {
+                                    fullText += parsed.message.content;
+                                    onChunk(fullText);
+                                }
+                            } catch {
+                                // skip malformed chunks
                             }
-                        } catch {
-                            // skip malformed chunks
-                        }
-                    } else if (format === 'claude' || format === 'gemini') {
-                        if (!trimmed.startsWith('data: ')) continue;
-                        const data = trimmed.slice(6);
-                        if (data === '[DONE]') continue;
+                        } else if (format === 'claude' || format === 'gemini') {
+                            if (!trimmed.startsWith('data: ')) continue;
+                            const data = trimmed.slice(6);
+                            if (data === '[DONE]') continue;
 
-                        try {
-                            const parsed = JSON.parse(data);
-                            const delta = extractStreamDelta(parsed, provider);
-                            if (delta) {
-                                fullText += delta;
-                                onChunk(fullText);
+                            try {
+                                const parsed = JSON.parse(data);
+                                const delta = extractStreamDelta(parsed, provider);
+                                if (delta) {
+                                    fullText += delta;
+                                    onChunk(fullText);
+                                }
+
+                                const tc = extractStreamToolCall(parsed, provider);
+                                if (tc) {
+                                    if (tc.id) tcId = tc.id;
+                                    if (tc.name) tcName = tc.name;
+                                    if (tc.arguments) tcArgs += tc.arguments;
+                                }
+                            } catch {
+                                // skip malformed chunks
                             }
+                        } else {
+                            // OpenAI-compatible: Server-Sent Events (SSE)
+                            if (!trimmed.startsWith('data: ')) continue;
+                            const data = trimmed.slice(6);
+                            if (data === '[DONE]') continue;
 
-                            const tc = extractStreamToolCall(parsed, provider);
-                            if (tc) {
-                                if (tc.id) tcId = tc.id;
-                                if (tc.name) tcName = tc.name;
-                                if (tc.arguments) tcArgs += tc.arguments;
+                            try {
+                                const parsed = JSON.parse(data);
+                                // DeepSeek/OpenAI emit a trailing chunk (choices:[]) carrying usage
+                                // when stream_options.include_usage is set.
+                                if (parsed.usage) streamUsage = parsed.usage as LLMUsage;
+                                trackerHandle.recordResponseCost(parsed);
+                                const delta = parsed.choices?.[0]?.delta;
+
+                                if (delta?.content) {
+                                    fullText += delta.content;
+                                    onChunk(fullText);
+                                }
+
+                                // Capture reasoning — handle both field names seen in the wild
+                                const reasoningDelta: string = delta?.reasoning_content ?? delta?.reasoning ?? '';
+                                if (reasoningDelta) {
+                                    reasoningContent += reasoningDelta;
+                                    onReasoning?.(reasoningContent);
+                                }
+
+                                if (delta?.tool_calls && delta.tool_calls.length > 0) {
+                                    const tc = delta.tool_calls[0];
+                                    if (tc.id) tcId = tc.id;
+                                    if (tc.function?.name) tcName = tc.function.name;
+                                    if (tc.function?.arguments) tcArgs += tc.function.arguments;
+                                }
+                            } catch {
+                                // skip malformed chunks
                             }
-                        } catch {
-                            // skip malformed chunks
-                        }
-                    } else {
-                        // OpenAI-compatible: Server-Sent Events (SSE)
-                        if (!trimmed.startsWith('data: ')) continue;
-                        const data = trimmed.slice(6);
-                        if (data === '[DONE]') continue;
-
-                        try {
-                            const parsed = JSON.parse(data);
-                            // DeepSeek/OpenAI emit a trailing chunk (choices:[]) carrying usage
-                            // when stream_options.include_usage is set.
-                            if (parsed.usage) streamUsage = parsed.usage as LLMUsage;
-                            trackerHandle.recordResponseCost(parsed);
-                            const delta = parsed.choices?.[0]?.delta;
-
-                            if (delta?.content) {
-                                fullText += delta.content;
-                                onChunk(fullText);
-                            }
-
-                            // Capture reasoning — handle both field names seen in the wild
-                            const reasoningDelta: string = delta?.reasoning_content ?? delta?.reasoning ?? '';
-                            if (reasoningDelta) {
-                                reasoningContent += reasoningDelta;
-                                onReasoning?.(reasoningContent);
-                            }
-
-                            if (delta?.tool_calls && delta.tool_calls.length > 0) {
-                                const tc = delta.tool_calls[0];
-                                if (tc.id) tcId = tc.id;
-                                if (tc.function?.name) tcName = tc.function.name;
-                                if (tc.function?.arguments) tcArgs += tc.function.arguments;
-                            }
-                        } catch {
-                            // skip malformed chunks
                         }
                     }
                 }

@@ -520,6 +520,56 @@ export function extractContent(data: unknown, provider: AnyProvider): string {
     return openai?.choices?.[0]?.message?.content ?? '';
 }
 
+/** A whole (non-streamed) reply: text, reasoning and the first tool call, per format. */
+export function extractFullReply(data: unknown, provider: AnyProvider): {
+    text: string;
+    reasoning: string;
+    toolCall?: { id: string; name: string; arguments: string };
+} {
+    const format = getApiFormat(provider);
+    const args = (a: unknown) => (typeof a === 'string' ? a : JSON.stringify(a ?? {}));
+
+    if (format === 'ollama') {
+        const m = (data as { message?: { content?: string; thinking?: string; tool_calls?: { function?: { name?: string; arguments?: unknown } }[] } })?.message;
+        const tc = m?.tool_calls?.[0]?.function;
+        return {
+            text: m?.content ?? '',
+            reasoning: m?.thinking ?? '',
+            toolCall: tc?.name ? { id: '', name: tc.name, arguments: args(tc.arguments) } : undefined,
+        };
+    }
+
+    if (format === 'claude') {
+        const blocks = (data as { content?: { type: string; text?: string; thinking?: string; id?: string; name?: string; input?: unknown }[] })?.content ?? [];
+        const tool = blocks.find(b => b.type === 'tool_use');
+        return {
+            text: blocks.filter(b => b.type === 'text').map(b => b.text ?? '').join(''),
+            reasoning: blocks.filter(b => b.type === 'thinking').map(b => b.thinking ?? '').join(''),
+            toolCall: tool?.name ? { id: tool.id || '', name: tool.name, arguments: args(tool.input) } : undefined,
+        };
+    }
+
+    if (format === 'gemini') {
+        const parts = (data as { candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string; args: unknown } }[] } }[] })
+            ?.candidates?.[0]?.content?.parts ?? [];
+        const fc = parts.find(p => p.functionCall)?.functionCall;
+        return {
+            text: parts.filter(p => !p.thought).map(p => p.text ?? '').join(''),
+            reasoning: parts.filter(p => p.thought).map(p => p.text ?? '').join(''),
+            toolCall: fc ? { id: `gemini_${Date.now()}`, name: fc.name, arguments: args(fc.args) } : undefined,
+        };
+    }
+
+    const m = (data as { choices?: { message?: { content?: string | null; reasoning_content?: string; reasoning?: string; tool_calls?: { id?: string; function?: { name?: string; arguments?: unknown } }[] } }[] })
+        ?.choices?.[0]?.message;
+    const tc = m?.tool_calls?.[0];
+    return {
+        text: m?.content ?? '',
+        reasoning: m?.reasoning_content ?? m?.reasoning ?? '',
+        toolCall: tc?.function?.name ? { id: tc.id || '', name: tc.function.name, arguments: args(tc.function.arguments) } : undefined,
+    };
+}
+
 export function extractStreamDelta(data: unknown, provider: AnyProvider): string {
     const format = getApiFormat(provider);
 
