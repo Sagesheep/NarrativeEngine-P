@@ -3,13 +3,16 @@ import { Pencil, Plus, Save, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { updateRelationshipMemories } from '../../store/relationshipMemoryStore';
 import { MEMORY_LINE_CHARS, MEMORY_LINE_WORDS } from '../../services/archive-memory/relationshipMemory';
+import { MEMORY_THEME_LIMIT } from '../../services/archive-memory/relationshipMemoryThemes';
 import { findEditedRecordIndex, latestArchivedSceneId, recordKey } from './relationshipMemoryEditorHelpers';
 import {
     RELATIONSHIP_MEMORY_IMPACTS,
     RELATIONSHIP_MEMORY_MOODS,
+    RELATIONSHIP_MEMORY_THEMES,
     type RelationshipMemoryImpact,
     type RelationshipMemoryMood,
     type RelationshipMemoryRecord,
+    type RelationshipMemoryTheme,
 } from '../../types';
 
 type Props = {
@@ -33,6 +36,7 @@ type Draft = {
     mood: RelationshipMemoryMood;
     impact: RelationshipMemoryImpact;
     carriedNote: string;
+    themes?: RelationshipMemoryTheme[];
 };
 
 // Same caps as the recorder. The old 8 / 60 refused to save an edit of any recorded line
@@ -93,6 +97,7 @@ export function RelationshipMemoryEditor({
             mood: record.mood,
             impact: record.impact,
             carriedNote: record.carriedNote ?? '',
+            themes: record.themes,
         });
     };
 
@@ -108,6 +113,14 @@ export function RelationshipMemoryEditor({
         setAdding(false);
         setDraft(null);
         setError('');
+    };
+
+    const toggleTheme = (theme: RelationshipMemoryTheme) => {
+        if (!draft) return;
+        const current = draft.themes ?? [];
+        const next = current.includes(theme) ? current.filter(item => item !== theme) : [...current, theme];
+        // None picked leaves the memory unsorted, so the app picks for it.
+        setDraft({ ...draft, themes: next.length > 0 ? next : undefined });
     };
 
     const saveDraft = async () => {
@@ -141,6 +154,7 @@ export function RelationshipMemoryEditor({
             event: draft.event.trim() || undefined,
             outcome: draft.outcome.trim(),
             carriedNote: draft.carriedNote.trim() || undefined,
+            themes: draft.themes,
             source: 'user',
             subjectInferred: original?.subjectInferred,
         };
@@ -181,7 +195,7 @@ export function RelationshipMemoryEditor({
                         <div className="flex items-start justify-between gap-2">
                             <div>
                                 <div className="text-text-primary">{record.event ? `${record.event} — ${record.outcome}` : record.outcome}</div>
-                                <div className="text-text-dim/60">{record.sceneId} · {record.mood} · {record.impact} · {record.source === 'user' ? 'user' : 'engine'}</div>
+                                <div className="text-text-dim/60">{record.sceneId} · {record.mood} · {record.impact}{record.themes?.length ? ` · ${record.themes.join(', ')}` : ''} · {record.source === 'user' ? 'user' : 'engine'}</div>
                             </div>
                             <button type="button" onClick={() => openEdit(record)} className="text-text-dim hover:text-terminal" aria-label="Edit relationship memory">
                                 <Pencil size={12} />
@@ -209,6 +223,15 @@ export function RelationshipMemoryEditor({
                         <select value={draft.impact} onChange={event => setDraft({ ...draft, impact: event.target.value as RelationshipMemoryImpact })} className="bg-void border border-border rounded px-2 py-1 text-[10px] text-text-primary">
                             {RELATIONSHIP_MEMORY_IMPACTS.map(impact => <option key={impact} value={impact}>{impact}</option>)}
                         </select>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Themes">
+                        <span className="text-[9px] text-text-dim/60" title="What this memory is about. Two memories only contradict each other when they share a theme. Leave empty and the app picks.">Themes</span>
+                        {RELATIONSHIP_MEMORY_THEMES.map(theme => {
+                            const picked = draft.themes?.includes(theme) ?? false;
+                            return (
+                                <button key={theme} type="button" aria-pressed={picked} disabled={!picked && (draft.themes?.length ?? 0) >= MEMORY_THEME_LIMIT} onClick={() => toggleTheme(theme)} className={`px-1.5 py-0.5 border rounded text-[9px] disabled:opacity-30 ${picked ? 'border-terminal text-terminal' : 'border-border text-text-dim hover:text-text-primary'}`}>{theme}</button>
+                            );
+                        })}
                     </div>
                     <input value={draft.carriedNote} onChange={event => setDraft({ ...draft, carriedNote: event.target.value })} placeholder="Carried note — what they carry (for carried impact)" className="w-full bg-void border border-border rounded px-2 py-1 text-[10px] text-text-primary" />
                     {error && <div className="text-[9px] text-ember">{error}</div>}

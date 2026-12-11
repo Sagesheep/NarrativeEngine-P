@@ -1,4 +1,4 @@
-import type { RelationshipMemoryMood, RelationshipMemoryRecord } from '../../types';
+import type { RelationshipMemoryMood, RelationshipMemoryRecord, RelationshipMemoryTheme } from '../../types';
 import {
     isTruncatable,
     orderForTruncation,
@@ -71,6 +71,16 @@ function eraImpact(records: readonly RelationshipMemoryRecord[]): RelationshipMe
     }, 'passing');
 }
 
+/** The two commonest themes of the folded memories; unsorted when none of them says. */
+function eraThemes(records: readonly RelationshipMemoryRecord[]): RelationshipMemoryTheme[] | undefined {
+    const counts = new Map<RelationshipMemoryTheme, number>();
+    for (const theme of records.flatMap(record => record.themes ?? [])) {
+        counts.set(theme, (counts.get(theme) ?? 0) + 1);
+    }
+    if (counts.size === 0) return records.every(record => record.themes) ? [] : undefined;
+    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([theme]) => theme);
+}
+
 function eventText(record: RelationshipMemoryRecord): string {
     // WO-6 Appendix A: event is the shared fact. Legacy records without event fall back to
     // outcome for that entry only; the outcome is never preferred when event is available.
@@ -89,6 +99,7 @@ function buildEraLine(dropped: readonly RelationshipMemoryRecord[]): Relationshi
         RELATIONSHIP_MEMORY_READING_WEIGHTS.truncation.eraEventSnippetLimit,
     );
     const range = `${first.sceneId}-${last.sceneId}`;
+    const themes = eraThemes(dropped);
     const eraId = `era:${first.subject}:${first.target}:${range}`;
     return {
         sceneId: `era:${range}`,
@@ -100,6 +111,7 @@ function buildEraLine(dropped: readonly RelationshipMemoryRecord[]): Relationshi
             ? `Earlier history — ${snippets.join('; ')}`
             : 'Earlier history',
         outcome: `${dropped.length} records folded`,
+        ...(themes ? { themes } : {}),
         source: 'era',
         eraId,
         absorbedCount: dropped.length,

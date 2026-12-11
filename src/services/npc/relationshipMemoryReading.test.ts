@@ -10,6 +10,7 @@ import {
     recencyWeight,
     RELATIONSHIP_MEMORY_READING_WEIGHTS,
     selectTiers,
+    strongestClashes,
     themeCharge,
     tierScore,
     truncationRank,
@@ -112,6 +113,36 @@ describe('relationship memory reading layer', () => {
         expect(clashes([tender, sameValence, hostile], {
             currentScene: '100', sceneMood: 'hostile', presentParticipants: ['npc-a', 'MC'],
         })).toEqual(result);
+    });
+
+    it('only pairs memories about the same thing once both are sorted', () => {
+        const coffee = record({ sceneId: '010', mood: 'tender', impact: 'formative', themes: ['affection'] });
+        const keptOut = record({ sceneId: '020', mood: 'tender', impact: 'formative', themes: ['safety', 'boundaries'] });
+        const touched = record({ sceneId: '030', mood: 'hostile', impact: 'formative', themes: ['boundaries'] });
+        const themeless = record({ sceneId: '040', mood: 'hostile', impact: 'formative', themes: [] });
+
+        expect(clashes([coffee, keptOut, touched, themeless])).toEqual([[keptOut, touched]]);
+    });
+
+    it('lets an unsorted memory pair with anything, behind the pairs known to match', () => {
+        const old = record({ sceneId: '099', mood: 'tender', impact: 'carried' });
+        const warm = record({ sceneId: '010', mood: 'tender', impact: 'formative', themes: ['trust'] });
+        const hostile = record({ sceneId: '011', mood: 'hostile', impact: 'formative', themes: ['trust'] });
+
+        expect(clashes([old, warm, hostile])).toEqual([[warm, hostile], [old, hostile]]);
+    });
+
+    it('gives every theme a turn before a busy theme gets a second pair', () => {
+        const pair = (scene: number, themes: RelationshipMemoryRecord['themes']) => [
+            record({ sceneId: String(scene), mood: 'tender', impact: 'formative', themes }),
+            record({ sceneId: String(scene), mood: 'hostile', impact: 'formative', themes }),
+        ];
+        // Trust is recent and would win every slot on score alone.
+        const edge = [...[97, 98, 99].flatMap(scene => pair(scene, ['trust'])), ...pair(5, ['control'])];
+        const context = { currentScene: '100', sceneMood: 'logistical' as const, presentParticipants: [] };
+
+        expect(strongestClashes(edge, context, 2).map(([a]) => a.themes)).toEqual([['trust'], ['control']]);
+        expect(strongestClashes(edge, context, 12)).toHaveLength(4);
     });
 
     it('keeps clash count dominant and does not use event count or recency for tiers', () => {

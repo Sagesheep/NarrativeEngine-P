@@ -516,7 +516,7 @@ Pools (`agencyPools.ts`): `TRAIT_VOCAB` 47 entries (incl. 12 mature-mode), `WANT
 - **`reactionRepression.ts`**: inner repression layer. `hideScore = (composure - boldness) - pcRelation - pressure`; `BURST_THRESHOLD=4` forces expression + discharge. Two tells (leaked/concealed).
 - **`relationMeter.ts`**: hidden sub-band meter, asymmetric (`RISE_THRESHOLD=100` up, `FALL_THRESHOLD=50` down).
 - **`affinityAccess.ts`** / **`relationResolve.ts`** / **`relationDedupe.ts`**: WO-4 canonical affinity accessor + relation-key resolver (fixes live name-keyed bug) + edge normalization.
-- **`relationshipMemoryCompaction.ts`** / **`relationshipMemoryReading.ts`** / **`relationshipStance.ts`**: WO-1 relationship memory (per-pair directed records: mood 8 values, impact 4 levels), reading selection (sceneDistance, recency, participant overlap, theme charge, injection score), stance block rendering (token budgets cheap 320 / deep 600; deep budget per tier lite 0 / pro 2 / max 3).
+- **`relationshipMemoryCompaction.ts`** / **`relationshipMemoryReading.ts`** / **`relationshipStance.ts`**: WO-1 relationship memory (per-pair directed records: mood 8 values, impact 4 levels, up to 2 of 8 themes), reading selection (contradictions pair opposing pinned memories that share a theme, 12 per stance prompt via `strongestClashes`; sceneDistance, recency, participant overlap, theme charge, injection score), stance block rendering (token budgets cheap 320 / deep 600; deep budget per tier lite 0 / pro 2 / max 3).
 - **`importTransform.ts`**: cross-campaign NPC import modes `full | strip | isekai` (isekai reframes foreign memories as past-life recollections).
 - **`hexRoll.ts`**: weighted-never-walled Gaussian hex roll inside envelope (`MIN_WEIGHT_FLOOR=0.005`).
 - **`npcPressureTracker.ts`**: per-NPC ignored/engaged pressure; auto-archive stale.
@@ -562,7 +562,7 @@ The final user message is a **contribution registry** (Project 2): 10 built-in m
 `dynamicMax.ts` — consensus-based recall ceiling: DEPTH_TIERS lean {5,4,3} / standard {10,7,5} / deep {12,9,7}.
 `dynamicElevation.ts` (248 lines, WO-11) — scoped vector search (`scopeSceneIds`) → synopsis-tier scenes surfaced verbatim below the cache boundary; reuses `lodRenderer`.
 `slottedRag.ts` (261 lines, WO-12) — one-line verbatim snippets from non-elevated hits; strict on-stage witness filter; MAX_SCENES=4.
-`relationshipMemory.ts` (263 lines, WO-1) — LLM extraction of directed per-pair memory records (mood 8, impact 4, event+outcome ≤8 words).
+`relationshipMemory.ts` (263 lines, WO-1) — LLM extraction of directed per-pair memory records (mood 8, impact 4, themes ≤2 of 8, event+outcome ≤15 words). `relationshipMemoryThemes.ts` parses themes and sorts pre-theme memories (queued by `tracks/postCommit/relationshipThemeSort.ts`, 40 pinned on-stage memories per turn).
 `synopsisBackfill.ts` (165 lines, WO-07) — user-triggered synopsis/abstractTitle generation for sealed chapters missing them.
 `condenser.ts` — `VERBATIM_WINDOW=10`, budget ratios tight 0.5 / default 0.75 / deep 0.90.
 `deepArchiveSearch.ts` (400 lines) — 2-round LLM deep scan with partitioned summarize.

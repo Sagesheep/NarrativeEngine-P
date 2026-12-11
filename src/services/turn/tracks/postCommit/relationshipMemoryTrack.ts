@@ -6,6 +6,7 @@ import { backgroundQueue } from '../../../infrastructure/backgroundQueue';
 import { hasHostModelRole } from '../../hostFacade';
 import type { PostTurnTrack, PostCommitTrackContext } from '../types';
 import { assertStillActive } from '../guarded';
+import { queueThemeSort } from './relationshipThemeSort';
 
 /**
  * Is the scene this rating describes still the one in the archive? The number alone is
@@ -90,5 +91,12 @@ export const relationshipMemoryTrack: PostTurnTrack<PostCommitTrackContext> = {
                 });
             }
         });
+
+        const { facade } = ctx;
+        void queueThemeSort(
+            ctx.activeCampaignId,
+            participants.onStageNpcs.map(npc => npc.id),
+            request => facade.model.call('utility', request),
+        );
     },
 };

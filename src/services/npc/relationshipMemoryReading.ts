@@ -2,6 +2,7 @@ import type {
     RelationshipMemoryImpact,
     RelationshipMemoryMood,
     RelationshipMemoryRecord,
+    RelationshipMemoryTheme,
 } from '../../types';
 
 /** A scene number may be supplied in its persisted, zero-padded string form. */
@@ -60,6 +61,9 @@ export const RELATIONSHIP_MEMORY_READING_WEIGHTS = {
     tier: {
         clashWeight: 100, // A single contradiction dominates accumulated pin count.
         pinWeight: 1, // Pins are secondary evidence of an edge worth thinking about.
+    },
+    clash: {
+        stancePairLimit: 12, // Contradictions listed in one stance prompt; the full history is listed above them.
     },
     truncation: {
         unpinnedRecordLimit: 30, // WO-6: unpinned records that survive per relationship edge.
@@ -214,16 +218,28 @@ function hasOpposingValence(a: RelationshipMemoryRecord, b: RelationshipMemoryRe
     return aValence * bValence < 0;
 }
 
+/** The theme a pair contradicts over, or `undefined` when they share none or either is unsorted. */
+export function clashTheme([a, b]: RelationshipMemoryClash): RelationshipMemoryTheme | undefined {
+    return a.themes?.find(theme => b.themes?.includes(theme));
+}
+
+/** Both sorted, and about different things: "bought me coffee" does not contradict "read my diary". */
+function aboutDifferentThings(a: RelationshipMemoryRecord, b: RelationshipMemoryRecord): boolean {
+    return Boolean(a.themes && b.themes) && !clashTheme([a, b]);
+}
+
 /**
- * Enumerate every pair of pinned records with opposing valence. Pair ordering uses the combined
- * injection score for the supplied scene context, with stable source-order tie breaks.
+ * Enumerate every pair of pinned records with opposing valence that are about the same thing.
+ * A record with no themes yet may pair with anything, behind the pairs known to match. Within
+ * each group, ordering uses the combined injection score for the supplied scene context, with
+ * stable source-order tie breaks.
  */
 export function clashes(
     edge: RelationshipMemoryEdgeLike,
     context: RelationshipMemoryReadingContext = defaultClashContext(edge),
 ): RelationshipMemoryClash[] {
     const records = recordsForEdge(edge);
-    const found: Array<{ pair: RelationshipMemoryClash; score: number; index: number }> = [];
+    const found: Array<{ pair: RelationshipMemoryClash; themed: boolean; score: number; index: number }> = [];
     let index = 0;
 
     for (let left = 0; left < records.length; left++) {
@@ -231,16 +247,56 @@ export function clashes(
             const a = records[left];
             const b = records[right];
             if (!isPinned(a) || !isPinned(b) || !hasOpposingValence(a, b)) continue;
+            if (aboutDifferentThings(a, b)) continue;
             found.push({
                 pair: [a, b],
+                themed: clashTheme([a, b]) !== undefined,
                 score: injectionScore(a, context) + injectionScore(b, context),
                 index: index++,
             });
         }
     }
 
-    found.sort((a, b) => b.score - a.score || a.index - b.index);
+    found.sort((a, b) => Number(b.themed) - Number(a.themed) || b.score - a.score || a.index - b.index);
     return found.map(item => item.pair);
+}
+
+/**
+ * The strongest contradictions, with each memory used at most once. `clashes` grows with
+ * warm × hostile (67 × 52 pins is 3,484 pairs), so prompts must list these instead. Themes
+ * take turns, so one busy theme cannot crowd out the rest; unsorted pairs fill what is left.
+ */
+export function strongestClashes(
+    edge: RelationshipMemoryEdgeLike,
+    context: RelationshipMemoryReadingContext = defaultClashContext(edge),
+    limit: number = RELATIONSHIP_MEMORY_READING_WEIGHTS.clash.stancePairLimit,
+): RelationshipMemoryClash[] {
+    const byTheme = new Map<RelationshipMemoryTheme | undefined, RelationshipMemoryClash[]>();
+    for (const pair of clashes(edge, context)) {
+        const theme = clashTheme(pair);
+        const group = byTheme.get(theme);
+        if (group) group.push(pair);
+        else byTheme.set(theme, [pair]);
+    }
+    const unsorted = byTheme.get(undefined) ?? [];
+    byTheme.delete(undefined);
+
+    const used = new Set<RelationshipMemoryRecord>();
+    const selected: RelationshipMemoryClash[] = [];
+    /** Take the group's strongest pair of unused memories. False once it has none, or the list is full. */
+    const takeFrom = (group: RelationshipMemoryClash[]): boolean => {
+        if (selected.length >= limit) return false;
+        const at = group.findIndex(([a, b]) => !used.has(a) && !used.has(b));
+        if (at < 0) return false;
+        const [pair] = group.splice(0, at + 1).slice(-1);
+        used.add(pair[0]).add(pair[1]);
+        selected.push(pair);
+        return true;
+    };
+    let groups = [...byTheme.values()];
+    while (groups.length > 0) groups = groups.filter(takeFrom);
+    while (takeFrom(unsorted));
+    return selected;
 }
 
 export function clashCount(edge: RelationshipMemoryEdgeLike): number {

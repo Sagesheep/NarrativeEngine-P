@@ -38,6 +38,16 @@ export interface PromptDefinition {
     text: string;
 }
 
+/** The themes of `RELATIONSHIP_MEMORY_THEMES` (types/campaign.ts), explained for a model. */
+const RELATIONSHIP_THEME_LIST = `  trust       honesty, secrets, lies, being believed or doubted
+  loyalty     standing by them or abandoning them, promises kept or broken
+  safety      protecting or harming their body or life
+  boundaries  limits respected or crossed — touch, privacy, saying no
+  affection   love, desire, friendship, jealousy, being wanted or pushed away
+  respect     being valued or belittled, pride, shame, credit
+  control     who decides — freedom, orders, pressure, debts
+  values      what each of them believes is right and is willing to do`;
+
 export const PROMPT_CATALOG = [
     {
         id: "turn.director",
@@ -261,6 +271,10 @@ impact — how much this will weigh on them. Answer the tests, in order:
   \`carried\` also requires you to name what they carry, in one short clause.
   If you cannot finish that sentence, it is not carried — say \`formative\`.
 
+themes — what the moment was about between them. The one that fits best, or two
+  if it was plainly about both. Use [] when none fits:
+${RELATIONSHIP_THEME_LIST}
+
 event — what the OTHER person did, or what happened to them. Fifteen words or
   fewer. This is the part both people in the room would agree on. "put a hand
   on her head", "burned the supply train", "paid him so he would NOT go to the
@@ -273,18 +287,20 @@ outcome — what THIS person VISIBLY did in response. Fifteen words or fewer. Wh
   "felt betrayed".
 
 Write event, outcome and carried in the same language as the scene, and keep
-names exactly as the scene spells them. Only the JSON keys, mood and impact
-stay in English.
+names exactly as the scene spells them. Only the JSON keys, mood, impact and
+themes stay in English.
 
   event and outcome are two different facts. Do not put the reaction in
   \`event\`, and do not restate the event in \`outcome\`.
 
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"humbling",
        "impact":"carried","carried":"that he chose which of her students lived",
+       "themes":["control","safety"],
        "event":"spared some of her students, killed others",
        "outcome":"asked him to be quick"}
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"tender",
-       "impact":"formative","event":"put a hand on her head",
+       "impact":"formative","themes":["affection"],
+       "event":"put a hand on her head",
        "outcome":"went red and said nothing"}
 BAD:  {"subject":"Edelgard","target":"Byleth","mood":"hostile",
        "impact":"formative","event":"she felt humiliated",
@@ -295,6 +311,31 @@ BAD:  {"subject":"Edelgard","target":"Byleth","mood":"hostile",
 
 Return JSON only:
 {"records":[ ... ]}`,
+    },
+    {
+        id: "memory.relationship-themes",
+        group: "memory",
+        label: "Relationship memory themes",
+        description: "Sorts memories recorded before themes existed, so contradictions are only found between memories about the same thing.",
+        readsReply: true,
+        placeholders: { memories: "The numbered memories to sort" },
+        text: `You are sorting one person's memories of another by what each moment was about
+between them.
+
+Themes:
+${RELATIONSHIP_THEME_LIST}
+
+[MEMORIES]
+{{memories}}
+[END MEMORIES]
+
+Each line is what the other person did, then how this person reacted, then the
+mood. Give every memory the one theme that fits best, or two if it was plainly
+about both. Use [] when none fits. The memories may be in any language; the
+themes stay in English.
+
+Return JSON only, one entry per memory number:
+{"1":["trust"],"2":["boundaries","safety"],"3":[]}`,
     },
     {
         id: "memory.scene-events",

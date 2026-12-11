@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage, NPCEntry, RelationshipMemoryFault, RelationshipMemoryRecord, RelationshipStanceSlots } from '../../types';
 import { createTraceCollector } from '../payload/traceCollector';
 import { buildHistory } from '../payload/history';
+import { countTokens } from '../infrastructure/tokenizer';
+import { RELATIONSHIP_MEMORY_READING_WEIGHTS } from './relationshipMemoryReading';
 import {
     buildRelationshipStancePrompt,
     clearRelationshipStanceCache,
@@ -259,6 +261,49 @@ describe('relationship stance reasoning', () => {
         expect(built.prompt).toContain('Edelgard will not, under any circumstance:');
         expect(built.prompt).toContain('EVERY MOMENT Edelgard REMEMBERS OF Byleth');
         expect(built.prompt).toContain('HOW Edelgard HAS ACTUALLY BEHAVED TOWARD Byleth');
+    });
+
+    it('keeps contradictions small on a long history, each memory listed at most once', () => {
+        // Shape of a real report: 67 warm and 52 hostile pinned memories are 3,484 opposing
+        // pairs. Printing every pair sent a 459k-token stance prompt.
+        const series = (count: number, firstScene: number, label: string, mood: RelationshipMemoryRecord['mood'], impact: RelationshipMemoryRecord['impact']) =>
+            Array.from({ length: count }, (_, index) => memory(
+                'Lucy', String(firstScene + index).padStart(3, '0'),
+                `answered him and then went quiet, ${label} ${index}`, mood, impact,
+                `he waited outside her door until she opened it, night ${index}`,
+            ));
+        const built = buildRelationshipStancePrompt(
+            npc('Lucy'), 'Wilk',
+            [
+                ...series(67, 1, 'warm moment', 'tender', 'formative'),
+                ...series(52, 101, 'hostile moment', 'hostile', 'formative'),
+                ...series(30, 201, 'passing moment', 'logistical', 'passing'),
+            ],
+            { currentScene: '240', sceneMood: 'hostile', presentParticipants: ['Lucy', 'Wilk'] },
+            'He closed the door.',
+        );
+
+        expect(countTokens(built.prompt)).toBeLessThan(20_000);
+        expect(built.fullHistory).toHaveLength(149);
+        expect(new Set(built.clashLines).size).toBe(built.clashLines.length);
+        expect(built.clashLines).toHaveLength(RELATIONSHIP_MEMORY_READING_WEIGHTS.clash.stancePairLimit * 2);
+        for (let index = 0; index < built.clashLines.length; index += 2) {
+            const pair = built.clashLines.slice(index, index + 2).join(' ');
+            expect(pair).toContain('warm moment');
+            expect(pair).toContain('hostile moment');
+        }
+    });
+
+    it('names the theme of each contradiction in the prompt', () => {
+        const warm = { ...memory('Mira', '010', 'let him in', 'tender'), themes: ['trust' as const] };
+        const hostile = { ...memory('Mira', '011', 'locked the door', 'hostile'), themes: ['trust' as const] };
+        const built = buildRelationshipStancePrompt(
+            npc('Mira'), 'Ari', [warm, hostile],
+            { currentScene: '012', sceneMood: 'hostile', presentParticipants: ['Mira', 'Ari'] },
+            'The room is quiet.',
+        );
+
+        expect(built.prompt).toContain(`Theme: trust\n${built.clashLines[0]}\n${built.clashLines[1]}`);
     });
 
     it('does not interpret $ patterns in substituted text', () => {

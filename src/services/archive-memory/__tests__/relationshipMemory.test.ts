@@ -6,7 +6,8 @@ import {
     rateRelationshipMemory,
     type RelationshipMemoryParticipants,
 } from '../relationshipMemory';
-import type { NPCEntry, RelationshipMemoryRecord } from '../../../types';
+import { defaultPromptText } from '../../prompts/promptCatalog';
+import { RELATIONSHIP_MEMORY_THEMES, type NPCEntry, type RelationshipMemoryRecord } from '../../../types';
 
 function makeNpc(id: string, name: string): NPCEntry {
     return {
@@ -71,6 +72,25 @@ describe('relationship memory recorder', () => {
         expect(result.npcToNpc).toHaveLength(1);
         expect(result.npcToMc[0]?.target).toBe('MC');
         expect(result.npcToNpc[0]?.target).toBe('b');
+    });
+
+    it('stores the themes the rater gave, and never drops a memory over a bad one', () => {
+        const rated = (themes: unknown) => normaliseRelationshipMemoryRecords('001', [{
+            subject: 'A', target: 'MC', mood: 'tender', impact: 'formative', event: 'offered tea', outcome: 'accepted it', themes,
+        }], makeParticipants(['A'], null)).npcToMc[0];
+
+        expect(rated(['Trust', 'nonsense', 'control', 'values']).themes).toEqual(['trust', 'control']);
+        expect(rated([]).themes).toEqual([]);
+        expect(rated(['nonsense']).themes).toBeUndefined();
+        expect(rated(undefined).themes).toBeUndefined();
+        expect(rated(['nonsense']).event).toBe('offered tea');
+    });
+
+    it('explains every theme to the model', () => {
+        const prompts = [buildRelationshipMemoryPrompt('A scene.', makeParticipants(['A'], null)), defaultPromptText('memory.relationship-themes')];
+        for (const theme of RELATIONSHIP_MEMORY_THEMES) {
+            for (const prompt of prompts) expect(prompt).toMatch(new RegExp(`^  ${theme} +\\S`, 'm'));
+        }
     });
 
     it('isolates parse failure without changing existing records', async () => {

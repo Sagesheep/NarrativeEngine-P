@@ -105,6 +105,14 @@ export const RELATIONSHIP_MEMORY_IMPACTS = [
     'passing', 'remembered', 'formative', 'carried',
 ] as const;
 
+/** What a memory is about. Two memories contradict only when they share one. Not the
+ *  "theme charge" of the reading layer, which is how a room's mood stirs a memory's. */
+export const RELATIONSHIP_MEMORY_THEMES = [
+    'trust', 'loyalty', 'safety', 'boundaries',
+    'affection', 'respect', 'control', 'values',
+] as const;
+
+export type RelationshipMemoryTheme = typeof RELATIONSHIP_MEMORY_THEMES[number];
 export type RelationshipMemoryMood = typeof RELATIONSHIP_MEMORY_MOODS[number];
 export type RelationshipMemoryImpact = typeof RELATIONSHIP_MEMORY_IMPACTS[number];
 
@@ -121,6 +129,8 @@ export type RelationshipMemoryRecord = {
     event?: string;
     outcome: string;
     carriedNote?: string;
+    /** At most two. `[]` means none fit; missing means not sorted yet (older records). */
+    themes?: RelationshipMemoryTheme[];
     source: RelationshipMemorySource;
     subjectInferred?: boolean;
     /** Read-time synthetic line produced by WO-6; never written back to the full log. */

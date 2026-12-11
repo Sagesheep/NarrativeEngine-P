@@ -16,9 +16,10 @@ import { countTokens } from '../infrastructure/tokenizer';
 import { llmCall } from '../../utils/llmCall';
 import { AI_CALL_TIMEOUT_MS } from '../llm/timeouts';
 import {
-    clashes,
+    clashTheme,
     injectionScore,
     selectTiers,
+    strongestClashes,
     type RelationshipMemoryReadingContext,
 } from './relationshipMemoryReading';
 import { compactRelationshipMemoryEdge } from './relationshipMemoryCompaction';
@@ -166,17 +167,21 @@ function weightedRecords(
     return records.map(record => formatWeightedRecord(record, injectionScore(record, context)));
 }
 
-function clashLines(
+/** One entry per contradiction: its theme, then the two memory lines. */
+function clashEntries(
     records: readonly RelationshipMemoryRecord[],
     context: RelationshipMemoryReadingContext,
-): string[] {
+): { theme: string; lines: [string, string] }[] {
     const scoreByRecord = new Map(
         records.map(record => [record, injectionScore(record, context)] as const)
     );
-    return clashes(records, context).flatMap(([left, right]) => [
-        formatRelationshipStanceRecord(left, scoreByRecord.get(left) ?? 0),
-        formatRelationshipStanceRecord(right, scoreByRecord.get(right) ?? 0),
-    ]);
+    return strongestClashes(records, context).map(pair => ({
+        theme: clashTheme(pair) ?? 'unsorted',
+        lines: [
+            formatRelationshipStanceRecord(pair[0], scoreByRecord.get(pair[0]) ?? 0),
+            formatRelationshipStanceRecord(pair[1], scoreByRecord.get(pair[1]) ?? 0),
+        ],
+    }));
 }
 
 export function buildRelationshipStancePrompt(
@@ -198,7 +203,10 @@ export function buildRelationshipStancePrompt(
         .slice(0, CHEAP_TIER_RECORD_LIMIT)
         .map(item => item.record);
     const history = all.map(record => record.line).join('\n');
-    const clashesText = clashLines(records, context).join('\n');
+    const contradictions = clashEntries(records, context);
+    const clashesText = contradictions
+        .map(({ theme, lines }) => [`Theme: ${theme}`, ...lines].join('\n'))
+        .join('\n\n');
     const outcomes = records.map(record => `- ${record.outcome}`).join('\n') || '- no recorded outcomes';
     // renderPrompt fills every occurrence (the de-gendered WO-3.5 prompt names {{name}} 7 times
     // and {{target}} 8; a first-only `replace` once shipped a header reading literally
@@ -219,7 +227,7 @@ export function buildRelationshipStancePrompt(
         prompt,
         fullHistory: all,
         topRecords,
-        clashLines: clashesText ? clashesText.split('\n') : [],
+        clashLines: contradictions.flatMap(({ lines }) => lines),
     };
 }
 

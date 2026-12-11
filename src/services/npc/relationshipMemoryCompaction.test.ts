@@ -77,6 +77,18 @@ describe('relationship memory truncation and eras', () => {
         )).toBe(true);
     });
 
+    it('gives an era the commonest themes of the memories it folds', () => {
+        const folded = (count: number, themes?: RelationshipMemoryRecord['themes']) =>
+            Array.from({ length: count }, (_, index) => record({ sceneId: String(index + 1), themes }));
+        const recent = Array.from({ length: 30 }, (_, index) => record({ sceneId: String(index + 100) }));
+
+        expect(compactRelationshipMemoryEdge([
+            ...folded(3, ['trust']), ...folded(2, ['control']), ...folded(1, ['values']), ...recent,
+        ]).era?.themes).toEqual(['trust', 'control']);
+        expect(compactRelationshipMemoryEdge([...folded(2, []), ...recent]).era?.themes).toEqual([]);
+        expect(compactRelationshipMemoryEdge([...folded(2), ...recent]).era?.themes).toBeUndefined();
+    });
+
     it('is independent of scene and mood because truncation uses impact only', () => {
         const history = Array.from({ length: 40 }, (_, index) => record({ sceneId: String(index + 1) }));
         expect(compactRelationshipMemoryEdge(history)).toEqual(compactRelationshipMemoryEdge(history));

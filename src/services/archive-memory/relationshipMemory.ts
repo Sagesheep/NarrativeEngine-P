@@ -5,6 +5,7 @@ import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
 import { extractJsonRobust } from '../infrastructure/jsonExtract';
 import { renderPrompt } from '../prompts/promptRegistry';
 import { defaultPromptText } from '../prompts/promptCatalog';
+import { parseMemoryThemes } from './relationshipMemoryThemes';
 
 export const RELATIONSHIP_MEMORY_PROMPT = defaultPromptText('memory.relationship');
 
@@ -23,6 +24,8 @@ type RawRelationshipMemoryRecord = {
     outcome?: unknown;
     carried?: unknown;
     carriedNote?: unknown;
+    themes?: unknown;
+    theme?: unknown;
 };
 
 export type RelationshipMemoryCollections = {
@@ -134,6 +137,8 @@ export function normaliseRelationshipMemoryRecords(
         if (!outcome) continue;
 
         const carriedNote = normalise(item.carriedNote ?? item.carried);
+        // A bad theme never costs the memory: without one it is sorted later.
+        const themes = parseMemoryThemes(item.themes ?? item.theme);
         const finalImpact = impact === 'carried' && !carriedNote ? 'formative' : impact;
         const record: RelationshipMemoryRecord = {
             sceneId,
@@ -144,6 +149,7 @@ export function normaliseRelationshipMemoryRecords(
             event,
             outcome,
             ...(finalImpact === 'carried' && carriedNote ? { carriedNote: carriedNote.slice(0, MEMORY_LINE_CHARS) } : {}),
+            ...(themes ? { themes } : {}),
             source: 'recorded',
             ...(isMc && !participants.playerCharacter ? { subjectInferred: true } : {}),
         };
