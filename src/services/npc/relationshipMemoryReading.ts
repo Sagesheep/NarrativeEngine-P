@@ -65,6 +65,9 @@ export const RELATIONSHIP_MEMORY_READING_WEIGHTS = {
     clash: {
         stancePairLimit: 12, // Contradictions listed in one stance prompt; the full history is listed above them.
     },
+    repeat: {
+        count: 3, // A kind of moment that has happened this often is a habit: merged on read, and no longer news.
+    },
     truncation: {
         unpinnedRecordLimit: 30, // WO-6: unpinned records that survive per relationship edge.
         triggerRecordCount: 30, // WO-6: check an edge at seal when its full-log count exceeds N.
@@ -210,6 +213,15 @@ function defaultClashContext(edge: RelationshipMemoryEdgeLike): RelationshipMemo
     );
     const presentParticipants = Array.from(new Set(records.flatMap(memoryParties)));
     return { currentScene, sceneMood: 'logistical', presentParticipants };
+}
+
+export type RelationshipMemorySide = 'warm' | 'hostile' | 'neutral';
+
+/** Which way a memory pulls. Repeats are counted per side: a first angry kiss is not the 35th kiss. */
+export function memorySide(record: RelationshipMemoryRecord): RelationshipMemorySide {
+    const valence = RELATIONSHIP_MEMORY_MOOD_PROFILES[record.mood]?.valence ?? 0;
+    if (valence === 0) return 'neutral';
+    return valence > 0 ? 'warm' : 'hostile';
 }
 
 function hasOpposingValence(a: RelationshipMemoryRecord, b: RelationshipMemoryRecord): boolean {

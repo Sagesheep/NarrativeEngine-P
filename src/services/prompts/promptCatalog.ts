@@ -227,7 +227,7 @@ GM: {{gmText}}`,
         label: "Relationship memory",
         description: "Records what passed between people in a scene, as each would remember it.",
         readsReply: true,
-        placeholders: { sceneText: "The scene text", present: "Who was present (the player character is marked)" },
+        placeholders: { sceneText: "The scene text", present: "Who was present (the player character is marked)", known: "What they already remember of each other, by kind and count" },
         text: `You are recording what happened between people in one scene of an ongoing story —
 as each of them would remember it, not as a narrator would summarise it.
 
@@ -236,6 +236,9 @@ as each of them would remember it, not as a narrator would summarise it.
 
 [PRESENT]
 {{present}}
+
+[ALREADY HAPPENED BETWEEN THEM, AND HOW OFTEN]
+{{known}}
 
 Emit one record per DIRECTED pair that something actually passed through.
 A record is one person's memory OF another. The same moment is often
@@ -258,6 +261,12 @@ mood — the emotional register. Exactly one of:
   grave          grief, loss, solemnity
   logistical     nothing emotional passed — business, travel, information
 
+kind — what sort of moment it was, as a plain English label of one to three
+  words: "kiss", "lie", "saved their life". Reuse a label from the list above
+  whenever it fits. Two moments with one label are the same thing happening
+  again, so "kiss", not "closeness". Use "" for something unlike anything that
+  could come up twice.
+
 impact — how much this will weigh on them. Answer the tests, in order:
   passing        they would never think of this again
   remembered     they would bring this up
@@ -267,6 +276,10 @@ impact — how much this will weigh on them. Answer the tests, in order:
   Most moments are \`passing\`. That is not a flat scene — ordinary life is
   mostly passing, and a story where everything is formative has no shape.
   Reach past \`remembered\` only when the test is plainly met.
+
+  The first time can be \`formative\`; the tenth is how things are between them.
+  If the list above shows this kind has happened before, say \`formative\` only
+  when this time was different, and say how in \`changed\`, one short clause.
 
   \`carried\` also requires you to name what they carry, in one short clause.
   If you cannot finish that sentence, it is not carried — say \`formative\`.
@@ -287,21 +300,27 @@ outcome — what THIS person VISIBLY did in response. Fifteen words or fewer. Wh
   "felt betrayed".
 
 Write event, outcome and carried in the same language as the scene, and keep
-names exactly as the scene spells them. Only the JSON keys, mood, impact and
-themes stay in English.
+names exactly as the scene spells them. Only the JSON keys, mood, kind, impact
+and themes stay in English.
 
   event and outcome are two different facts. Do not put the reaction in
   \`event\`, and do not restate the event in \`outcome\`.
 
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"humbling",
-       "impact":"carried","carried":"that he chose which of her students lived",
+       "kind":"killed her people","impact":"carried","carried":"that he chose which of her students lived",
        "themes":["control","safety"],
        "event":"spared some of her students, killed others",
        "outcome":"asked him to be quick"}
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"tender",
-       "impact":"formative","themes":["affection"],
+       "kind":"headpat","impact":"formative","themes":["affection"],
        "event":"put a hand on her head",
        "outcome":"went red and said nothing"}
+GOOD: {"subject":"Edelgard","target":"Byleth","mood":"tender",
+       "kind":"headpat","impact":"formative",
+       "changed":"the first time she asked for it","themes":["affection"],
+       "event":"put a hand on her head when she leaned in",
+       "outcome":"closed her eyes and stayed there"}
+      — the list showed headpats before, so \`changed\` says why this one counts.
 BAD:  {"subject":"Edelgard","target":"Byleth","mood":"hostile",
        "impact":"formative","event":"she felt humiliated",
        "outcome":"felt her world collapse"}
@@ -316,26 +335,33 @@ Return JSON only:
         id: "memory.relationship-themes",
         group: "memory",
         label: "Relationship memory themes",
-        description: "Sorts memories recorded before themes existed, so contradictions are only found between memories about the same thing.",
+        description: "Sorts memories recorded before themes and kinds existed, so contradictions are found between memories about the same thing and repeats are counted.",
         readsReply: true,
-        placeholders: { memories: "The numbered memories to sort" },
-        text: `You are sorting one person's memories of another by what each moment was about
-between them.
+        placeholders: { memories: "The numbered memories to sort", kinds: "The labels already in use, with counts" },
+        text: `You are sorting memories people have of each other.
 
-Themes:
+Give each memory its themes — what the moment was about between them. The one
+that fits best, or two if it was plainly about both. Use [] when none fits:
 ${RELATIONSHIP_THEME_LIST}
+
+Give each memory its kind — what sort of moment it was, as a plain label of one
+to three words: "kiss", "lie", "saved their life". Moments that are the same
+thing happening again must get exactly the same label, so "kiss" for every
+kiss. Not so broad that different things share it: "kiss", not "closeness".
+Reuse these labels whenever one fits:
+{{kinds}}
+Use "" for something unlike anything that could come up twice.
 
 [MEMORIES]
 {{memories}}
 [END MEMORIES]
 
 Each line is what the other person did, then how this person reacted, then the
-mood. Give every memory the one theme that fits best, or two if it was plainly
-about both. Use [] when none fits. The memories may be in any language; the
-themes stay in English.
+mood. The memories may be in any language; the
+themes and kinds stay in English.
 
 Return JSON only, one entry per memory number:
-{"1":["trust"],"2":["boundaries","safety"],"3":[]}`,
+{"1":{"themes":["affection"],"kind":"kiss"},"2":{"themes":["boundaries","safety"],"kind":"pulled a weapon"},"3":{"themes":[],"kind":""}}`,
     },
     {
         id: "memory.scene-events",

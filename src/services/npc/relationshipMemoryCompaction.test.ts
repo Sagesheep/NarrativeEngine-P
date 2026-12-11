@@ -4,6 +4,7 @@ import { clashes, isPinned } from './relationshipMemoryReading';
 import {
     compactRelationshipMemoryEdge,
     compactRelationshipMemoryCollections,
+    mergeRepeatedMemories,
 } from './relationshipMemoryCompaction';
 
 function record(overrides: Partial<RelationshipMemoryRecord> = {}): RelationshipMemoryRecord {
@@ -120,5 +121,57 @@ describe('relationship memory truncation and eras', () => {
         const result = compactRelationshipMemoryEdge([legacy], { unpinnedRecordLimit: 0 });
 
         expect(result.era?.event).toContain('went quiet and left');
+    });
+});
+
+describe('merging repeats', () => {
+    const kiss = (sceneId: string, extra: Partial<RelationshipMemoryRecord> = {}) => record({
+        sceneId, kind: 'kiss', mood: 'tender', impact: 'formative', themes: ['affection'],
+        event: `kissed her in ${sceneId}`, outcome: `reacted in ${sceneId}`, ...extra,
+    });
+
+    it('turns a kind that keeps happening into one line: first, latest and count', () => {
+        const history = [kiss('061'), record({ sceneId: '070' }), kiss('146', { impact: 'remembered' }), kiss('090')];
+        const before = structuredClone(history);
+        const merged = mergeRepeatedMemories(history);
+
+        expect(merged).toHaveLength(2);
+        expect(merged[0]).toBe(history[1]);
+        expect(merged[1]).toMatchObject({
+            sceneId: '146',
+            event: 'kiss ×3 (scenes 061-146), latest: kissed her in 146',
+            outcome: 'reacted in 146 (first time: reacted in 061)',
+            impact: 'formative',
+            themes: ['affection'],
+            absorbedCount: 3,
+        });
+        expect(history).toEqual(before);
+        expect(mergeRepeatedMemories(merged)).toEqual(merged);
+    });
+
+    it('keeps the hostile ones apart from the warm ones', () => {
+        const warm = [kiss('001'), kiss('002'), kiss('003')];
+        const angry = kiss('004', { mood: 'hostile' });
+        const merged = mergeRepeatedMemories([...warm, angry]);
+
+        expect(merged).toHaveLength(2);
+        expect(merged[1]).toBe(angry);
+        expect(clashes(merged)).toEqual([[merged[0], angry]]);
+    });
+
+    it('never merges carried or hand-written memories, one-offs, or fewer than three', () => {
+        const kept = [
+            kiss('001'), kiss('002'),
+            kiss('003', { impact: 'carried', carriedNote: 'that he came back' }),
+            kiss('004', { source: 'user' }),
+            ...['005', '006', '007'].map(sceneId => kiss(sceneId, { kind: '' })),
+            ...['008', '009', '010'].map(sceneId => kiss(sceneId, { kind: undefined })),
+        ];
+        expect(mergeRepeatedMemories(kept)).toEqual(kept);
+    });
+
+    it('keeps different people apart', () => {
+        const kept = [kiss('001'), kiss('002'), kiss('003', { subject: 'npc-b' })];
+        expect(mergeRepeatedMemories(kept)).toEqual(kept);
     });
 });

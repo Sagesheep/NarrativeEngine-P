@@ -371,7 +371,7 @@ export function RelationshipMemorySection({ context, updateContext }: Relationsh
                     Before each reply, NPCs in the scene with a shared history get a short note on how they stand toward the others present.
                 </p>
                 <p className="text-[12px] text-text-dim leading-relaxed">
-                    Cost when on: one background AI call per scene to record memories, plus a short step before writing when someone in the scene has history. Important memories from older versions are sorted by theme once, up to 40 per turn. Off by default; memories start from the scene you turn it on.
+                    Cost when on: one background AI call per scene to record memories, plus a short step before writing when someone in the scene has history. Important memories from older versions are sorted once, up to 40 per turn, so repeats can be counted instead of listed. Off by default; memories start from the scene you turn it on.
                 </p>
             </div>
         </div>

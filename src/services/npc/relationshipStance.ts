@@ -22,7 +22,7 @@ import {
     strongestClashes,
     type RelationshipMemoryReadingContext,
 } from './relationshipMemoryReading';
-import { compactRelationshipMemoryEdge } from './relationshipMemoryCompaction';
+import { compactRelationshipMemoryEdge, mergeRepeatedMemories } from './relationshipMemoryCompaction';
 import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
 import { renderPrompt } from '../prompts/promptRegistry';
 import { defaultPromptText } from '../prompts/promptCatalog';
@@ -146,7 +146,7 @@ function recordsForNpc(
     const edge = input.relationshipMemoriesNpcToMc.filter(record =>
         record.subject === npcId && record.target === 'MC'
     );
-    return compactRelationshipMemoryEdge(edge).records;
+    return compactRelationshipMemoryEdge(mergeRepeatedMemories(edge)).records;
 }
 
 function readingContext(input: RelationshipStanceInput): RelationshipMemoryReadingContext {

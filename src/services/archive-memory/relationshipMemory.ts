@@ -5,6 +5,8 @@ import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
 import { extractJsonRobust } from '../infrastructure/jsonExtract';
 import { renderPrompt } from '../prompts/promptRegistry';
 import { defaultPromptText } from '../prompts/promptCatalog';
+import { RELATIONSHIP_MEMORY_READING_WEIGHTS } from '../npc/relationshipMemoryReading';
+import { countOccurrences, describeKinds, parseMemoryKind } from './relationshipMemoryKinds';
 import { parseMemoryThemes } from './relationshipMemoryThemes';
 
 export const RELATIONSHIP_MEMORY_PROMPT = defaultPromptText('memory.relationship');
@@ -26,6 +28,8 @@ type RawRelationshipMemoryRecord = {
     carriedNote?: unknown;
     themes?: unknown;
     theme?: unknown;
+    kind?: unknown;
+    changed?: unknown;
 };
 
 export type RelationshipMemoryCollections = {
@@ -80,22 +84,44 @@ export function getRelationshipMemoryParticipants(
     return { presentNames, onStageNpcs, playerCharacter };
 }
 
+/** What the people here already remember of each other, by kind and count, one line per pair. */
+function knownMoments(
+    participants: RelationshipMemoryParticipants,
+    earlier: readonly RelationshipMemoryRecord[],
+): string {
+    const names = new Map(participants.onStageNpcs.map(npc => [npc.id, npc.name]));
+    names.set('MC', participants.playerCharacter?.name || 'the player character');
+    const pairs = new Map<string, RelationshipMemoryRecord[]>();
+    for (const record of earlier) {
+        if (!names.has(record.subject) || !names.has(record.target)) continue;
+        const pair = `${names.get(record.subject)} about ${names.get(record.target)}`;
+        pairs.set(pair, [...(pairs.get(pair) ?? []), record]);
+    }
+    return [...pairs]
+        .map(([pair, records]) => [pair, describeKinds(records)])
+        .filter(([, kinds]) => kinds)
+        .map(([pair, kinds]) => `${pair}: ${kinds}`)
+        .join('\n') || 'nothing yet';
+}
+
 export function buildRelationshipMemoryPrompt(
     sceneText: string,
     participants: RelationshipMemoryParticipants,
+    earlier: readonly RelationshipMemoryRecord[] = [],
 ): string {
     const pcAliases = participants.playerCharacter ? aliasesFor(participants.playerCharacter) : [];
     const present = participants.presentNames.map(name => {
         const isPc = pcAliases.some(alias => alias.toLowerCase() === name.toLowerCase());
         return isPc ? name + ' (player character)' : name;
     }).join(', ');
-    return renderPrompt('memory.relationship', { sceneText, present });
+    return renderPrompt('memory.relationship', { sceneText, present, known: knownMoments(participants, earlier) });
 }
 
 export function normaliseRelationshipMemoryRecords(
     sceneId: string,
     raw: unknown,
     participants: RelationshipMemoryParticipants,
+    earlier: readonly RelationshipMemoryRecord[] = [],
 ): RelationshipMemoryCollections {
     const wholeFault = (message: string): RelationshipMemoryCollections => ({
         npcToMc: [],
@@ -139,6 +165,7 @@ export function normaliseRelationshipMemoryRecords(
         const carriedNote = normalise(item.carriedNote ?? item.carried);
         // A bad theme never costs the memory: without one it is sorted later.
         const themes = parseMemoryThemes(item.themes ?? item.theme);
+        const kind = parseMemoryKind(item.kind);
         const finalImpact = impact === 'carried' && !carriedNote ? 'formative' : impact;
         const record: RelationshipMemoryRecord = {
             sceneId,
@@ -150,9 +177,15 @@ export function normaliseRelationshipMemoryRecords(
             outcome,
             ...(finalImpact === 'carried' && carriedNote ? { carriedNote: carriedNote.slice(0, MEMORY_LINE_CHARS) } : {}),
             ...(themes ? { themes } : {}),
+            ...(kind !== undefined ? { kind } : {}),
             source: 'recorded',
             ...(isMc && !participants.playerCharacter ? { subjectInferred: true } : {}),
         };
+        // Like `carried` without a note: a habit only changes someone if the model can say how.
+        if (record.impact === 'formative' && !normalise(item.changed)
+            && countOccurrences(record, earlier) >= RELATIONSHIP_MEMORY_READING_WEIGHTS.repeat.count) {
+            record.impact = 'remembered';
+        }
         if (isMc) npcToMc.push(record);
         else npcToNpc.push(record);
     }
@@ -164,10 +197,14 @@ export async function rateRelationshipMemory(
     sceneText: string,
     participants: RelationshipMemoryParticipants,
     modelCall: (request: ModelRequest) => Promise<ModelResponse>,
+    /** Everything recorded so far, so a repeat can be told from a first time. */
+    existing: readonly RelationshipMemoryRecord[] = [],
 ): Promise<RelationshipMemoryCollections> {
+    // Re-rating a scene must not count its own old records as earlier times.
+    const earlier = existing.filter(record => Number.parseInt(record.sceneId, 10) !== Number.parseInt(sceneId, 10));
     try {
         const response = await modelCall({
-            prompt: buildRelationshipMemoryPrompt(sceneText, participants),
+            prompt: buildRelationshipMemoryPrompt(sceneText, participants, earlier),
             maxTokens: 1200,
             thinkingEffort: 'off',
             temperature: 0.1,
@@ -178,7 +215,7 @@ export async function rateRelationshipMemory(
         if (!parsed.parseOk) {
             return { npcToMc: [], npcToNpc: [], faults: [{ sceneId, message: 'Relationship memory response could not be parsed as JSON.' }] };
         }
-        return normaliseRelationshipMemoryRecords(sceneId, parsed.value.records, participants);
+        return normaliseRelationshipMemoryRecords(sceneId, parsed.value.records, participants, earlier);
     } catch (error) {
         console.warn('[RelationshipMemory] Rating failed:', error);
         return { npcToMc: [], npcToNpc: [], faults: [{ sceneId, message: 'Relationship memory rating failed.' }] };

@@ -131,10 +131,14 @@ export type RelationshipMemoryRecord = {
     carriedNote?: string;
     /** At most two. `[]` means none fit; missing means not sorted yet (older records). */
     themes?: RelationshipMemoryTheme[];
+    /** What sort of moment it was ("kiss", "lie"), so repeats can be counted. `''` means one
+     *  of a kind; missing means not labelled yet (older records). */
+    kind?: string;
     source: RelationshipMemorySource;
     subjectInferred?: boolean;
     /** Read-time synthetic line produced by WO-6; never written back to the full log. */
     eraId?: string;
+    /** Read-time only: how many memories an era or a counted repeat stands for. */
     absorbedCount?: number;
 };
 

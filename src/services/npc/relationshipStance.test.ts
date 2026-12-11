@@ -294,6 +294,25 @@ describe('relationship stance reasoning', () => {
         }
     });
 
+    it('sends repeats as one counted line and cites it by the latest scene', async () => {
+        const kisses = Array.from({ length: 34 }, (_, index) => ({
+            ...memory('Mira', String(index + 1).padStart(3, '0'), `outcome ${index + 1}`, 'tender', 'formative', `kissed her ${index + 1}`),
+            kind: 'kiss',
+        }));
+        const call = vi.fn(async (_request: { prompt: string }) => ({
+            content: validModelContent().replace('"in_tension":[]', '"in_tension":["#034"]'),
+        }));
+        const [stance] = await computeRelationshipStances(input({
+            modelCall: call, sceneId: '040', relationshipMemoriesNpcToMc: kisses,
+        }));
+
+        const { prompt } = call.mock.calls[0][0];
+        expect(prompt).toContain('#034 kiss ×34 (scenes 001-034), latest: kissed her 34 — outcome 34 (first time: outcome 1) [tender, formative;');
+        expect(prompt).not.toContain('kissed her 20');
+        expect(stance.topRecords).toHaveLength(1);
+        expect(stance.stance?.inTension[0]).toContain('kiss ×34');
+    });
+
     it('names the theme of each contradiction in the prompt', () => {
         const warm = { ...memory('Mira', '010', 'let him in', 'tender'), themes: ['trust' as const] };
         const hostile = { ...memory('Mira', '011', 'locked the door', 'hostile'), themes: ['trust' as const] };

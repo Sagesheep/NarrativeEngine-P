@@ -4,6 +4,7 @@ import { extractJsonRobust } from '../infrastructure/jsonExtract';
 import { isPinned } from '../npc/relationshipMemoryReading';
 import { renderPrompt } from '../prompts/promptRegistry';
 import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
+import { describeKinds, parseMemoryKind } from './relationshipMemoryKinds';
 
 /** A memory is about one thing, sometimes two. More would let anything pair with anything. */
 export const MEMORY_THEME_LIMIT = 2;
@@ -28,29 +29,35 @@ export function parseMemoryThemes(value: unknown): RelationshipMemoryTheme[] | u
 }
 
 /**
- * Memories recorded before themes existed, for the people given. Only pinned ones: no other
- * memory can be one side of a contradiction.
+ * Memories recorded before themes and kinds existed, for the people given. Only pinned ones: the
+ * rest cannot be one side of a contradiction and are folded away by age.
  */
 export function nextMemoriesToSort(
     records: readonly RelationshipMemoryRecord[],
     subjects: readonly string[],
 ): RelationshipMemoryRecord[] {
     return records
-        .filter(record => !record.themes && isPinned(record) && subjects.includes(record.subject))
+        .filter(record => (!record.themes || record.kind === undefined) && isPinned(record) && subjects.includes(record.subject))
         .slice(0, THEME_SORT_BATCH);
 }
 
-/** Ask the model for the themes of `batch`. Memories it skipped or answered badly are left out. */
-export async function sortMemoriesIntoThemes(
+export type SortedMemory = { themes: RelationshipMemoryTheme[]; kind: string };
+
+/**
+ * Ask the model what each memory of `batch` is about and what sort of moment it was. `earlier`
+ * supplies the labels already in use. Memories it skipped or answered badly are left out.
+ */
+export async function sortMemories(
     batch: readonly RelationshipMemoryRecord[],
+    earlier: readonly RelationshipMemoryRecord[],
     modelCall: (request: ModelRequest) => Promise<ModelResponse>,
-): Promise<Map<RelationshipMemoryRecord, RelationshipMemoryTheme[]>> {
+): Promise<Map<RelationshipMemoryRecord, SortedMemory>> {
     const memories = batch.map((record, index) =>
         `${index + 1}. ${record.event ? `${record.event} — ` : ''}${record.outcome} [${record.mood}]`
     ).join('\n');
     const response = await modelCall({
-        prompt: renderPrompt('memory.relationship-themes', { memories }),
-        maxTokens: 2000,
+        prompt: renderPrompt('memory.relationship-themes', { memories, kinds: describeKinds(earlier) || 'none yet' }),
+        maxTokens: 3000,
         thinkingEffort: 'off',
         temperature: 0.1,
         priority: 'low',
@@ -58,11 +65,18 @@ export async function sortMemoriesIntoThemes(
         timeoutMs: 60_000,
     });
     const parsed = extractJsonRobust<Record<string, unknown>>(response.content, {});
-    const sorted = new Map<RelationshipMemoryRecord, RelationshipMemoryTheme[]>();
+    const sorted = new Map<RelationshipMemoryRecord, SortedMemory>();
     if (!parsed.parseOk || !parsed.value || typeof parsed.value !== 'object') return sorted;
     batch.forEach((record, index) => {
-        const themes = parseMemoryThemes(parsed.value[String(index + 1)]);
-        if (themes) sorted.set(record, themes);
+        const answer = parsed.value[String(index + 1)];
+        // A bare list is the reply format before kinds existed, which a campaign's own copy
+        // of the prompt may still ask for.
+        const { themes: rawThemes, kind } = answer && typeof answer === 'object' && !Array.isArray(answer)
+            ? answer as { themes?: unknown; kind?: unknown }
+            : { themes: answer, kind: undefined };
+        const themes = record.themes ?? parseMemoryThemes(rawThemes);
+        // No usable kind counts as "one of a kind", or the memory would be sent again every turn.
+        if (themes) sorted.set(record, { themes, kind: record.kind ?? parseMemoryKind(kind) ?? '' });
     });
     return sorted;
 }

@@ -30,23 +30,44 @@ describe('sorting older memories into themes', () => {
     it('asks only about unsorted pinned memories of the people on stage, and saves the answer', async () => {
         load([
             rec('kept her secret'),
-            rec('already sorted', { themes: ['control'] }),
+            rec('already sorted', { themes: ['control'], kind: 'order' }),
             rec('bought bread', { impact: 'passing' }),
             rec('someone elsewhere', { subject: 'npc-2' }),
             rec('passed the salt'),
         ]);
-        const call = answering('{"1":["trust"],"2":[]}');
+        const call = answering('{"1":{"themes":["trust"],"kind":"Secret kept"},"2":{"themes":[],"kind":""}}');
         await queueThemeSort(CAMPAIGN, ['npc-1'], call);
 
         const { prompt } = call.mock.calls[0][0];
         expect(prompt).toContain('1. kept her secret — nodded [tender]');
         expect(prompt).toContain('2. passed the salt — nodded [tender]');
         expect(prompt).not.toMatch(/already sorted|bought bread|someone elsewhere/);
+        expect(prompt).toContain('order (1 warm)');
+        expect(stored().map(r => r.kind)).toEqual(['secret kept', 'order', undefined, undefined, '']);
         expect(stored().map(r => r.themes)).toEqual([['trust'], ['control'], undefined, undefined, []]);
         expect(fetch).toHaveBeenCalledTimes(1);
 
         await queueThemeSort(CAMPAIGN, ['npc-1'], call);
         expect(call).toHaveBeenCalledTimes(1);
+    });
+
+    it('labels a memory that only has themes, keeping the themes it has', async () => {
+        load([rec('kissed her', { themes: ['control'] })]);
+        const call = answering('{"1":{"themes":["affection"],"kind":"kiss"}}');
+        await queueThemeSort(CAMPAIGN, ['npc-1'], call);
+
+        expect(stored()[0]).toMatchObject({ themes: ['control'], kind: 'kiss' });
+    });
+
+    it('does not ask again about a memory the model gave no label', async () => {
+        load([rec('kissed her'), rec('hit him')]);
+        // The second is the bare list that an older copy of the prompt still asks for.
+        const call = answering('{"1":{"themes":["affection"]},"2":["safety"]}');
+        await queueThemeSort(CAMPAIGN, ['npc-1'], call);
+        await queueThemeSort(CAMPAIGN, ['npc-1'], call);
+
+        expect(call).toHaveBeenCalledTimes(1);
+        expect(stored().map(r => [r.themes, r.kind])).toEqual([[['affection'], ''], [['safety'], '']]);
     });
 
     it('works through a long history one batch per turn', async () => {

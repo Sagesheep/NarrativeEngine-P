@@ -195,7 +195,7 @@ export function RelationshipMemoryEditor({
                         <div className="flex items-start justify-between gap-2">
                             <div>
                                 <div className="text-text-primary">{record.event ? `${record.event} — ${record.outcome}` : record.outcome}</div>
-                                <div className="text-text-dim/60">{record.sceneId} · {record.mood} · {record.impact}{record.themes?.length ? ` · ${record.themes.join(', ')}` : ''} · {record.source === 'user' ? 'user' : 'engine'}</div>
+                                <div className="text-text-dim/60">{record.sceneId} · {record.mood} · {record.impact}{record.themes?.length ? ` · ${record.themes.join(', ')}` : ''}{record.kind ? ` · ${record.kind}` : ''} · {record.source === 'user' ? 'user' : 'engine'}</div>
                             </div>
                             <button type="button" onClick={() => openEdit(record)} className="text-text-dim hover:text-terminal" aria-label="Edit relationship memory">
                                 <Pencil size={12} />

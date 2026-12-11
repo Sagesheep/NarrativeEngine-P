@@ -53,11 +53,13 @@ export const relationshipMemoryTrack: PostTurnTrack<PostCommitTrackContext> = {
         const archivedAt = ctx.entry?.timestamp;
         backgroundQueue.push('Relationship-Memory:' + ctx.sceneId, async () => {
             if (!assertStillActive(ctx.activeCampaignId, 'Relationship-Memory')) return;
+            const known = readRelationshipMemoryState();
             const result = await rateRelationshipMemory(
                 ctx.sceneId,
                 sceneText,
                 participants,
                 request => ctx.facade!.model.call('utility', { ...request, timeoutMs: 15000 }),
+                [...(known.relationshipMemoriesNpcToMc ?? []), ...(known.relationshipMemoriesNpcToNpc ?? [])],
             );
             if (!assertStillActive(ctx.activeCampaignId, 'Relationship-Memory')) return;
 
