@@ -21,8 +21,7 @@ export function queueThemeSort(
     modelCall: (request: ModelRequest) => Promise<ModelResponse>,
 ): Promise<void> {
     if (running || stalled.has(campaignId)) return Promise.resolve();
-    const memories = () => readRelationshipMemoryState().relationshipMemoriesNpcToMc ?? [];
-    const pending = () => nextMemoriesToSort(memories(), subjects);
+    const pending = () => nextMemoriesToSort(readRelationshipMemoryState().relationshipMemoriesNpcToMc ?? [], subjects);
     if (pending().length === 0) return Promise.resolve();
 
     running = true;
@@ -31,8 +30,7 @@ export function queueThemeSort(
         const batch = pending();
         if (batch.length === 0) return;
         try {
-            const earlier = memories().filter(record => subjects.includes(record.subject));
-            const sorted = await sortMemories(batch, earlier, modelCall);
+            const sorted = await sortMemories(batch, modelCall);
             if (!assertStillActive(campaignId, 'Relationship-Themes')) return;
             if (sorted.size === 0) throw new Error('the model sorted no memories');
             // Matched by identity: a memory edited or rolled back while the call ran is a

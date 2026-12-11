@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildRelationshipMemoryPrompt, normaliseRelationshipMemoryRecords, rateRelationshipMemory } from '../relationshipMemory';
 import { describeKinds, parseMemoryKind } from '../relationshipMemoryKinds';
-import type { NPCEntry, RelationshipMemoryRecord } from '../../../types';
+import { defaultPromptText } from '../../prompts/promptCatalog';
+import { RELATIONSHIP_MEMORY_KINDS, type NPCEntry, type RelationshipMemoryRecord } from '../../../types';
 
 const participants = {
     presentNames: ['Lucy', 'Wilk'],
@@ -25,18 +26,25 @@ const rate = (extra: Record<string, unknown>, earlier: RelationshipMemoryRecord[
 const THREE_KISSES = [kiss('001'), kiss('002'), kiss('003')];
 
 describe('memory kinds', () => {
-    it('reads a label, and tells "one of a kind" from an unusable answer', () => {
-        expect(parseMemoryKind('  "Kiss". ')).toBe('kiss');
-        expect(parseMemoryKind('saved_their life')).toBe('saved their life');
+    it('takes only labels on the list; anything else stands on its own', () => {
+        expect(parseMemoryKind(' Kiss ')).toBe('kiss');
+        expect(parseMemoryKind('cold_shoulder')).toBe('cold shoulder');
         expect(parseMemoryKind('')).toBe('');
-        expect(parseMemoryKind('none')).toBe('');
+        expect(parseMemoryKind('goodnight kiss')).toBe('');
+        expect(parseMemoryKind('betrayal')).toBe('');
         expect(parseMemoryKind(undefined)).toBeUndefined();
-        expect(parseMemoryKind('he pulled her close and kissed her hard')).toBeUndefined();
+    });
+
+    it('explains every label to the model, in both prompts', () => {
+        const prompts = [buildRelationshipMemoryPrompt('A scene.', participants), defaultPromptText('memory.relationship-themes')];
+        for (const kind of RELATIONSHIP_MEMORY_KINDS) {
+            for (const prompt of prompts) expect(prompt).toMatch(new RegExp(`^  ${kind} {2,}\\S`, 'm'));
+        }
     });
 
     it('lists labels commonest first, counted per side', () => {
-        expect(describeKinds([kiss('001', { kind: 'lie', mood: 'hostile' }), ...THREE_KISSES, kiss('004', { mood: 'fraught' }), kiss('005', { kind: '' })]))
-            .toBe('kiss (3 warm, 1 hostile), lie (1 hostile)');
+        expect(describeKinds([kiss('001', { kind: 'insult', mood: 'hostile' }), ...THREE_KISSES, kiss('004', { mood: 'fraught' }), kiss('005', { kind: '' })]))
+            .toBe('kiss (3 warm, 1 hostile), insult (1 hostile)');
     });
 });
 
@@ -52,7 +60,7 @@ describe('rating a repeat', () => {
 
     it('never touches a carried moment, another kind, or the other side', () => {
         expect(rate({ impact: 'carried', carried: 'that he came back' }, THREE_KISSES).impact).toBe('carried');
-        expect(rate({ kind: 'lie' }, THREE_KISSES).impact).toBe('formative');
+        expect(rate({ kind: 'gift' }, THREE_KISSES).impact).toBe('formative');
         expect(rate({ mood: 'hostile' }, THREE_KISSES).impact).toBe('formative');
         expect(rate({ kind: undefined }, THREE_KISSES).impact).toBe('formative');
     });
@@ -62,9 +70,9 @@ describe('rating a repeat', () => {
     });
 
     it('shows the model what already happened, for the people present', () => {
-        const prompt = buildRelationshipMemoryPrompt('A scene.', participants, [...THREE_KISSES, kiss('004', { subject: 'absent', kind: 'duel' })]);
+        const prompt = buildRelationshipMemoryPrompt('A scene.', participants, [...THREE_KISSES, kiss('004', { subject: 'absent', kind: 'training' })]);
         expect(prompt).toContain('Lucy about Wilk: kiss (3 warm)');
-        expect(prompt).not.toContain('duel');
+        expect(prompt).not.toContain('training (');
         expect(buildRelationshipMemoryPrompt('A scene.', participants)).toContain('nothing yet');
     });
 

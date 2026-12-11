@@ -1,4 +1,5 @@
 import type { RelationshipMemoryMood, RelationshipMemoryRecord, RelationshipMemoryTheme } from '../../types';
+import { isMemoryKind } from '../archive-memory/relationshipMemoryKinds';
 import {
     isTruncatable,
     memorySide,
@@ -145,7 +146,7 @@ function buildRepeatLine(repeats: readonly RelationshipMemoryRecord[]): Relation
 export function mergeRepeatedMemories(records: readonly RelationshipMemoryRecord[]): RelationshipMemoryRecord[] {
     const groups = new Map<string, RelationshipMemoryRecord[]>();
     for (const record of records) {
-        if (!record.kind || record.source !== 'recorded' || record.impact === 'carried') continue;
+        if (!isMemoryKind(record.kind) || record.source !== 'recorded' || record.impact === 'carried') continue;
         const key = [record.subject, record.target, memorySide(record), record.kind].join('|');
         const group = groups.get(key);
         if (group) group.push(record);

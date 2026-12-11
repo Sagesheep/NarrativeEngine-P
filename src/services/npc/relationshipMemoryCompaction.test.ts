@@ -166,6 +166,8 @@ describe('merging repeats', () => {
             kiss('004', { source: 'user' }),
             ...['005', '006', '007'].map(sceneId => kiss(sceneId, { kind: '' })),
             ...['008', '009', '010'].map(sceneId => kiss(sceneId, { kind: undefined })),
+            // A free-text label from before the preset list.
+            ...['011', '012', '013'].map(sceneId => kiss(sceneId, { kind: 'saved their life' as never })),
         ];
         expect(mergeRepeatedMemories(kept)).toEqual(kept);
     });

@@ -112,6 +112,16 @@ export const RELATIONSHIP_MEMORY_THEMES = [
     'affection', 'respect', 'control', 'values',
 ] as const;
 
+/** Things that go on happening between two people, so their repeats can be counted. Habits only:
+ *  a turning point (a rescue, a betrayal, a lie) must never be merged with another, so it has no
+ *  entry here and is stored as `''`. */
+export const RELATIONSHIP_MEMORY_KINDS = [
+    'kiss', 'embrace', 'touch', 'sex', 'flirting', 'teasing', 'comfort', 'care',
+    'praise', 'gift', 'shared meal', 'shared fun', 'talk', 'help', 'training',
+    'fighting together', 'argument', 'insult', 'threat', 'order', 'cold shoulder', 'violence',
+] as const;
+
+export type RelationshipMemoryKind = typeof RELATIONSHIP_MEMORY_KINDS[number];
 export type RelationshipMemoryTheme = typeof RELATIONSHIP_MEMORY_THEMES[number];
 export type RelationshipMemoryMood = typeof RELATIONSHIP_MEMORY_MOODS[number];
 export type RelationshipMemoryImpact = typeof RELATIONSHIP_MEMORY_IMPACTS[number];
@@ -131,9 +141,9 @@ export type RelationshipMemoryRecord = {
     carriedNote?: string;
     /** At most two. `[]` means none fit; missing means not sorted yet (older records). */
     themes?: RelationshipMemoryTheme[];
-    /** What sort of moment it was ("kiss", "lie"), so repeats can be counted. `''` means one
-     *  of a kind; missing means not labelled yet (older records). */
-    kind?: string;
+    /** Which habit it was, so repeats can be counted. `''` means it stands on its own; missing
+     *  means not labelled yet (older records). */
+    kind?: RelationshipMemoryKind | '';
     source: RelationshipMemorySource;
     subjectInferred?: boolean;
     /** Read-time synthetic line produced by WO-6; never written back to the full log. */

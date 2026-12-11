@@ -48,6 +48,30 @@ const RELATIONSHIP_THEME_LIST = `  trust       honesty, secrets, lies, being bel
   control     who decides — freedom, orders, pressure, debts
   values      what each of them believes is right and is willing to do`;
 
+/** The kinds of `RELATIONSHIP_MEMORY_KINDS` (types/campaign.ts), explained for a model. */
+const RELATIONSHIP_KIND_LIST = `  kiss               any kiss
+  embrace            hugging, holding, sleeping side by side
+  touch              holding hands, a hand on the shoulder, stroking hair
+  sex                sexual contact beyond kissing
+  flirting           flirting, compliments on looks, inviting looks
+  teasing            playful mockery, banter
+  comfort            calming or reassuring them when upset
+  care               tending wounds, feeding, watching over them
+  praise             praise or thanks for something done
+  gift               giving or buying them something
+  shared meal        eating or drinking together
+  shared fun         games, music, dancing, a day out
+  talk               an ordinary conversation
+  help               a favour, a hand with some task
+  training           teaching or practising together
+  fighting together  fighting on the same side
+  argument           quarrelling
+  insult             insulting or mocking to hurt
+  threat             threatening them
+  order              ordering them about
+  cold shoulder      ignoring, avoiding or pushing them away
+  violence           hitting, grabbing, wounding`;
+
 export const PROMPT_CATALOG = [
     {
         id: "turn.director",
@@ -261,11 +285,10 @@ mood — the emotional register. Exactly one of:
   grave          grief, loss, solemnity
   logistical     nothing emotional passed — business, travel, information
 
-kind — what sort of moment it was, as a plain English label of one to three
-  words: "kiss", "lie", "saved their life". Reuse a label from the list above
-  whenever it fits. Two moments with one label are the same thing happening
-  again, so "kiss", not "closeness". Use "" for something unlike anything that
-  could come up twice.
+kind — which habit this was. Exactly one of these, or "" when it is not plainly
+  one of them. A turning point is always "", even when it comes close: a
+  rescue, betrayal, secret, lie, promise, confession or loss stands on its own.
+${RELATIONSHIP_KIND_LIST}
 
 impact — how much this will weigh on them. Answer the tests, in order:
   passing        they would never think of this again
@@ -278,8 +301,8 @@ impact — how much this will weigh on them. Answer the tests, in order:
   Reach past \`remembered\` only when the test is plainly met.
 
   The first time can be \`formative\`; the tenth is how things are between them.
-  If the list above shows this kind has happened before, say \`formative\` only
-  when this time was different, and say how in \`changed\`, one short clause.
+  If [ALREADY HAPPENED BETWEEN THEM] lists this kind, say \`formative\` only when
+  this time was different, and say how in \`changed\`, one short clause.
 
   \`carried\` also requires you to name what they carry, in one short clause.
   If you cannot finish that sentence, it is not carried — say \`formative\`.
@@ -307,20 +330,20 @@ and themes stay in English.
   \`event\`, and do not restate the event in \`outcome\`.
 
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"humbling",
-       "kind":"killed her people","impact":"carried","carried":"that he chose which of her students lived",
+       "kind":"","impact":"carried","carried":"that he chose which of her students lived",
        "themes":["control","safety"],
        "event":"spared some of her students, killed others",
        "outcome":"asked him to be quick"}
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"tender",
-       "kind":"headpat","impact":"formative","themes":["affection"],
+       "kind":"touch","impact":"formative","themes":["affection"],
        "event":"put a hand on her head",
        "outcome":"went red and said nothing"}
 GOOD: {"subject":"Edelgard","target":"Byleth","mood":"tender",
-       "kind":"headpat","impact":"formative",
+       "kind":"touch","impact":"formative",
        "changed":"the first time she asked for it","themes":["affection"],
        "event":"put a hand on her head when she leaned in",
        "outcome":"closed her eyes and stayed there"}
-      — the list showed headpats before, so \`changed\` says why this one counts.
+      — "touch" had already happened, so \`changed\` says why this one counts.
 BAD:  {"subject":"Edelgard","target":"Byleth","mood":"hostile",
        "impact":"formative","event":"she felt humiliated",
        "outcome":"felt her world collapse"}
@@ -337,31 +360,28 @@ Return JSON only:
         label: "Relationship memory themes",
         description: "Sorts memories recorded before themes and kinds existed, so contradictions are found between memories about the same thing and repeats are counted.",
         readsReply: true,
-        placeholders: { memories: "The numbered memories to sort", kinds: "The labels already in use, with counts" },
+        placeholders: { memories: "The numbered memories to sort" },
         text: `You are sorting memories people have of each other.
 
 Give each memory its themes — what the moment was about between them. The one
 that fits best, or two if it was plainly about both. Use [] when none fits:
 ${RELATIONSHIP_THEME_LIST}
 
-Give each memory its kind — what sort of moment it was, as a plain label of one
-to three words: "kiss", "lie", "saved their life". Moments that are the same
-thing happening again must get exactly the same label, so "kiss" for every
-kiss. Not so broad that different things share it: "kiss", not "closeness".
-Reuse these labels whenever one fits:
-{{kinds}}
-Use "" for something unlike anything that could come up twice.
+Give each memory its kind — which habit it was. Exactly one of these, or "" when
+it is not plainly one of them. A turning point is always "", even when it comes
+close: a rescue, betrayal, secret, lie, promise, confession or loss stands on
+its own.
+${RELATIONSHIP_KIND_LIST}
 
 [MEMORIES]
 {{memories}}
 [END MEMORIES]
 
 Each line is what the other person did, then how this person reacted, then the
-mood. The memories may be in any language; the
-themes and kinds stay in English.
+mood. The memories may be in any language; the themes and kinds stay in English.
 
 Return JSON only, one entry per memory number:
-{"1":{"themes":["affection"],"kind":"kiss"},"2":{"themes":["boundaries","safety"],"kind":"pulled a weapon"},"3":{"themes":[],"kind":""}}`,
+{"1":{"themes":["affection"],"kind":"kiss"},"2":{"themes":["boundaries","safety"],"kind":"threat"},"3":{"themes":[],"kind":""}}`,
     },
     {
         id: "memory.scene-events",

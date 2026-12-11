@@ -35,15 +35,14 @@ describe('sorting older memories into themes', () => {
             rec('someone elsewhere', { subject: 'npc-2' }),
             rec('passed the salt'),
         ]);
-        const call = answering('{"1":{"themes":["trust"],"kind":"Secret kept"},"2":{"themes":[],"kind":""}}');
+        const call = answering('{"1":{"themes":["trust"],"kind":"Comfort"},"2":{"themes":[],"kind":""}}');
         await queueThemeSort(CAMPAIGN, ['npc-1'], call);
 
         const { prompt } = call.mock.calls[0][0];
         expect(prompt).toContain('1. kept her secret — nodded [tender]');
         expect(prompt).toContain('2. passed the salt — nodded [tender]');
         expect(prompt).not.toMatch(/already sorted|bought bread|someone elsewhere/);
-        expect(prompt).toContain('order (1 warm)');
-        expect(stored().map(r => r.kind)).toEqual(['secret kept', 'order', undefined, undefined, '']);
+        expect(stored().map(r => r.kind)).toEqual(['comfort', 'order', undefined, undefined, '']);
         expect(stored().map(r => r.themes)).toEqual([['trust'], ['control'], undefined, undefined, []]);
         expect(fetch).toHaveBeenCalledTimes(1);
 
@@ -57,6 +56,13 @@ describe('sorting older memories into themes', () => {
         await queueThemeSort(CAMPAIGN, ['npc-1'], call);
 
         expect(stored()[0]).toMatchObject({ themes: ['control'], kind: 'kiss' });
+    });
+
+    it('relabels a memory whose label is not on the list', async () => {
+        load([rec('kissed her', { themes: ['affection'], kind: 'goodnight kiss' as never })]);
+        await queueThemeSort(CAMPAIGN, ['npc-1'], answering('{"1":{"themes":["affection"],"kind":"kiss"}}'));
+
+        expect(stored()[0].kind).toBe('kiss');
     });
 
     it('does not ask again about a memory the model gave no label', async () => {

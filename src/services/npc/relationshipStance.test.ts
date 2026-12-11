@@ -297,7 +297,7 @@ describe('relationship stance reasoning', () => {
     it('sends repeats as one counted line and cites it by the latest scene', async () => {
         const kisses = Array.from({ length: 34 }, (_, index) => ({
             ...memory('Mira', String(index + 1).padStart(3, '0'), `outcome ${index + 1}`, 'tender', 'formative', `kissed her ${index + 1}`),
-            kind: 'kiss',
+            kind: 'kiss' as const,
         }));
         const call = vi.fn(async (_request: { prompt: string }) => ({
             content: validModelContent().replace('"in_tension":[]', '"in_tension":["#034"]'),

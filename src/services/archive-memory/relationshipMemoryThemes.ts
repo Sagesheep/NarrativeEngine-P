@@ -1,10 +1,10 @@
 import { RELATIONSHIP_MEMORY_THEMES } from '../../types';
-import type { RelationshipMemoryRecord, RelationshipMemoryTheme } from '../../types';
+import type { RelationshipMemoryKind, RelationshipMemoryRecord, RelationshipMemoryTheme } from '../../types';
 import { extractJsonRobust } from '../infrastructure/jsonExtract';
 import { isPinned } from '../npc/relationshipMemoryReading';
 import { renderPrompt } from '../prompts/promptRegistry';
 import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
-import { describeKinds, parseMemoryKind } from './relationshipMemoryKinds';
+import { isLabelled, parseMemoryKind } from './relationshipMemoryKinds';
 
 /** A memory is about one thing, sometimes two. More would let anything pair with anything. */
 export const MEMORY_THEME_LIMIT = 2;
@@ -37,26 +37,25 @@ export function nextMemoriesToSort(
     subjects: readonly string[],
 ): RelationshipMemoryRecord[] {
     return records
-        .filter(record => (!record.themes || record.kind === undefined) && isPinned(record) && subjects.includes(record.subject))
+        .filter(record => (!record.themes || !isLabelled(record)) && isPinned(record) && subjects.includes(record.subject))
         .slice(0, THEME_SORT_BATCH);
 }
 
-export type SortedMemory = { themes: RelationshipMemoryTheme[]; kind: string };
+export type SortedMemory = { themes: RelationshipMemoryTheme[]; kind: RelationshipMemoryKind | '' };
 
 /**
- * Ask the model what each memory of `batch` is about and what sort of moment it was. `earlier`
- * supplies the labels already in use. Memories it skipped or answered badly are left out.
+ * Ask the model what each memory of `batch` is about and which habit it was, if any. Memories
+ * it skipped or answered badly are left out.
  */
 export async function sortMemories(
     batch: readonly RelationshipMemoryRecord[],
-    earlier: readonly RelationshipMemoryRecord[],
     modelCall: (request: ModelRequest) => Promise<ModelResponse>,
 ): Promise<Map<RelationshipMemoryRecord, SortedMemory>> {
     const memories = batch.map((record, index) =>
         `${index + 1}. ${record.event ? `${record.event} — ` : ''}${record.outcome} [${record.mood}]`
     ).join('\n');
     const response = await modelCall({
-        prompt: renderPrompt('memory.relationship-themes', { memories, kinds: describeKinds(earlier) || 'none yet' }),
+        prompt: renderPrompt('memory.relationship-themes', { memories }),
         maxTokens: 3000,
         thinkingEffort: 'off',
         temperature: 0.1,
@@ -75,8 +74,9 @@ export async function sortMemories(
             ? answer as { themes?: unknown; kind?: unknown }
             : { themes: answer, kind: undefined };
         const themes = record.themes ?? parseMemoryThemes(rawThemes);
-        // No usable kind counts as "one of a kind", or the memory would be sent again every turn.
-        if (themes) sorted.set(record, { themes, kind: record.kind ?? parseMemoryKind(kind) ?? '' });
+        // No kind counts as "stands on its own", or the memory would be sent again every turn.
+        const own = isLabelled(record) ? record.kind : parseMemoryKind(kind);
+        if (themes) sorted.set(record, { themes, kind: own ?? '' });
     });
     return sorted;
 }
