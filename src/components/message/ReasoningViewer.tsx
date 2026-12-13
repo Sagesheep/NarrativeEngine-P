@@ -1,6 +1,7 @@
 import { Loader2 } from 'lucide-react';
 import type { RelationshipMemoryFault, RelationshipMemoryRecord, RelationshipStance } from '../../types';
 import { RelationshipMemoryEditor } from '../character/RelationshipMemoryEditor';
+import { stanceNoCallReason } from './stanceCallReason';
 
 /**
  * Reasoning accordion — collapsible "Cognitive Process" block showing the
@@ -41,6 +42,10 @@ export function ReasoningViewer({ thinkingBlock, spinning, relationshipMemories 
                                 {' · '}score: {Number.isFinite(entry.tierScore) ? entry.tierScore.toFixed(2) : '∞'}
                             </div>
                             <div className="text-text-dim/70">status: {entry.statuses} | non-negotiables: {entry.nonNegotiables}</div>
+                            {(() => {
+                                const reason = stanceNoCallReason(entry, relationshipStances, relationshipMemoryFaults);
+                                return reason && <div className="text-ember/80">{reason}</div>;
+                            })()}
                             {entry.tier === 'deep' && entry.topRecords.length > 0 && (
                                 <div>
                                     <div className="uppercase tracking-wider text-terminal/50 mb-1">Top records</div>
