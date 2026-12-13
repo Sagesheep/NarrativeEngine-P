@@ -1103,7 +1103,7 @@ Each update MUST include "name" and only the fields that fundamentally changed. 
   wants (medium/long text only — NEVER include "short"; short is engine-managed),
   personalityHex, traits, region, faction (can list multiple comma-separated factions), relations, behavioralTriggers, hardBoundaries, softBoundaries, signatureKit.
 DO NOT include attributes that stayed the same. If nothing fundamental changed, "updates" is [].
-"appearance" is ONE paragraph. Change it only for a visible change narrated in the context (new clothes, a fresh scar, a lost eye): send the whole paragraph back with ONLY that detail edited, every other word kept as it was.
+"appearance" is ONE paragraph. Change it only for a visible change narrated in the context (new clothes, a fresh scar, a lost eye) or a lasting physical detail the scene reveals for the first time (a tattoo, an implant, an old scar): send the whole paragraph back with ONLY that detail added or edited, every other word kept as it was.
 
 CHANNEL 2 — "tones" (MANDATORY: one entry for EVERY NPC listed below, every time):
 {"tones": [{"name": "<NPC name>", "tone": "<friendly|tense|neutral|bonding|betrayal>"}]}
@@ -1145,7 +1145,9 @@ WANTS UPDATE RULES:
 SIGNATURE KIT RULES:
   - "signatureKit" is this NPC's durable loadout: {"equipment": string[], "abilities": string[], "element": string}. It keeps gear and powers CONSISTENT across the campaign.
   - Only send it when the scene NARRATES a real change: the NPC gains/loses/breaks a signature item, learns or loses a power, or is transformed. An NPC merely *using* gear they already have is NOT a change — send nothing.
-  - Send ONLY the channel that changed. To update gear, send just "equipment" (the full new signature list, max 8); to update powers, send just "abilities". Never re-emit an unchanged channel.
+  - Send ONLY what changed, as "add" / "remove" lists: {"equipment": {"add": ["new item"]}} for a gained item, {"equipment": {"remove": ["lost item"]}} for a lost, broken or given-away one (copy its text exactly as listed in the current state). Same shape for "abilities". The engine keeps every other entry word for word. NEVER re-send the whole list.
+  - When an item came from someone, say so briefly in the entry: "Mechanical wristwatch (gift from Mara)". Keep each entry under 80 characters.
+  - At most 8 entries per channel. If the list is full, remove one in the same change.
   - Default is NO change. Most turns have no signatureKit update.
 
 GENERAL RULES:
@@ -1184,8 +1186,11 @@ BAD — re-emitting the full hexagon as absolute values (this is a full-overwrit
 Corrected — send ONLY the axis that drifted, as a small delta:
 {"updates": [{"name": "Alden", "changes": {"personalityHex": {"boldness": +1}}}]}
 
-GOOD — NPC's signature weapon changed on-screen (only the gear channel; powers untouched):
-{"updates": [{"name": "Rick", "changes": {"signatureKit": {"equipment": ["iron spear"]}}}]}
+GOOD — NPC's sword broke on-screen and he took up a spear (only the gear channel; the rest of his gear and powers untouched):
+{"updates": [{"name": "Rick", "changes": {"signatureKit": {"equipment": {"remove": ["Excalibur (holy longsword)"], "add": ["iron spear"]}}}}]}
+
+GOOD — the player character, Aren, gave Rick a compass (name the giver):
+{"updates": [{"name": "Rick", "changes": {"signatureKit": {"equipment": {"add": ["Brass compass (gift from Aren)"]}}}}]}
 
 BAD — re-emitting the unchanged kit because the NPC simply swung their existing sword:
 {"updates": [{"name": "Rick", "changes": {"signatureKit": {"equipment": ["Excalibur (holy longsword)"], "abilities": ["fire magic"]}}}]}
@@ -1569,10 +1574,18 @@ DO NOT include attributes that stayed the same. If nothing fundamental changed, 
   - "affinity" / "pcRelation" / "relations" — relationship standing is engine-owned and meaningless for the PC. NEVER send.
   - "voice", "personality", "storyRelevance", "behavioralTriggers", "hardBoundaries", "softBoundaries", "artStyle" — out of scope for this updater.
 
+APPEARANCE RULES:
+  - "appearance" is ONE paragraph about the body: age, build, face, hair, eyes, skin, and lasting marks such as tattoos, scars and implants.
+  - Send it when the scene changes OR REVEALS a lasting physical fact about the player character: a tattoo, scar, brand or writing on the skin is found or described; an implant, operation or prosthetic; a lost or replaced limb or eye; age, hair, eyes or build described for the first time. What the character only now learns about their own body counts, even though it was always there.
+  - Send the WHOLE current paragraph back with only that detail added or edited, every other word kept as it was. Never send only the new detail.
+  - Clothes, armor and carried items are NOT appearance: the inventory tracks them. Leave them out.
+
 SIGNATURE KIT RULES:
   - "signatureKit" is the player character's durable loadout: {"equipment": string[], "abilities": string[], "element": string}. It keeps gear and powers CONSISTENT across the campaign.
   - Only send it when the scene NARRATES a real change: the PC gains/loses/breaks a signature item, learns or loses a power, or is transformed. The PC merely *using* gear they already have is NOT a change — send nothing.
-  - Send ONLY the channel that changed. To update gear, send just "equipment" (the full new signature list, max 8); to update powers, send just "abilities". Never re-emit an unchanged channel.
+  - Send ONLY what changed, as "add" / "remove" lists: {"equipment": {"add": ["new item"]}} for a gained item, {"equipment": {"remove": ["lost item"]}} for a lost, broken or given-away one (copy its text exactly as listed in the current state). Same shape for "abilities". The engine keeps every other entry word for word. NEVER re-send the whole list.
+  - When an item came from someone, say so briefly in the entry: "Silver ring (gift from Mara)". Keep each entry under 80 characters.
+  - At most 8 entries per channel. If the list is full, remove one in the same change.
   - Default is NO change. Most turns have no signatureKit update.
 
 WANTS UPDATE RULES:
@@ -1586,8 +1599,11 @@ GENERAL RULES:
 
 EXAMPLES:
 
-GOOD — PC's signature weapon was sundered on-screen (only the gear channel; powers untouched):
-{"changes": {"signatureKit": {"equipment": ["backup dagger"]}}}
+GOOD — PC's signature sword was sundered on-screen and they drew a backup dagger (only the gear channel; the rest of the gear and powers untouched):
+{"changes": {"signatureKit": {"equipment": {"remove": ["Runed longsword"], "add": ["backup dagger"]}}}}
+
+GOOD — the PC finds an old tattoo on their forearm. Current appearance: "Lean man in his thirties, shaved head, grey eyes."
+{"changes": {"appearance": "Lean man in his thirties, shaved head, grey eyes. A faded tattoo of a wolf on the left forearm."}}
 
 GOOD — PC joined a new faction after a major story beat:
 {"changes": {"faction": "Ironspire Knights"}}
@@ -1599,10 +1615,14 @@ BAD — sending a FORBIDDEN/engine-owned key:
 {"changes": {"personalityHex": {"boldness": +1}, "traits": ["brave"], "pcRelation": +1}}
 Corrected: drop the forbidden keys entirely. The engine owns them.
 
-BAD — re-emitting unchanged attributes (status/faction all unchanged here):
+BAD — re-emitting unchanged attributes (status/faction unchanged here; a new scar across the left eye):
 {"changes": {"status": "Alive", "faction": "Ironspire Knights", "appearance": "tall, dark hair"}}
-Corrected: include ONLY the field that changed —
-{"changes": {"appearance": "now bears a scar across the left eye"}}
+Corrected: include ONLY the field that changed, as the whole paragraph with the scar added —
+{"changes": {"appearance": "Tall, dark hair, a fresh scar across the left eye."}}
+
+BAD — sending only the new detail, which would wipe the rest of the paragraph:
+{"changes": {"appearance": "now wears a navy work shirt"}}
+Corrected: clothes are inventory, not appearance — send nothing for them.
 
 [RECENT CONTEXT]
 {{recentContext}}

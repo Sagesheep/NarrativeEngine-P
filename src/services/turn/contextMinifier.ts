@@ -170,6 +170,12 @@ export function minifyNPCBlock(npcs: NPCEntry[]): string {
 
 const CATEGORY_ORDER: InventoryItemCategory[] = ['equipped', 'weapon', 'firearm', 'ammo', 'armor', 'consumable', 'medical', 'tool', 'parts', 'vehicle', 'key', 'currency', 'misc'];
 
+/** Every inventory category, in display order. */
+export const ALL_INVENTORY_CATEGORIES: readonly InventoryItemCategory[] = CATEGORY_ORDER;
+
+/** Profile fields the [CHARACTER] stub does not already carry (it has name, race, class, level, HP). */
+export const PROFILE_FIELDS_BEYOND_STUB: readonly string[] = ['mp', 'stats', 'skills', 'abilities', 'traits', 'notes'];
+
 const CATEGORY_LABELS: Record<string, string> = {
     equipped: 'EQP', weapon: 'WPN', firearm: 'GUN', ammo: 'AMO', armor: 'ARM', consumable: 'CON', medical: 'MED',
     tool: 'TOL', parts: 'PRT', vehicle: 'VEH', key: 'KEY', currency: 'CR', misc: 'MSC',

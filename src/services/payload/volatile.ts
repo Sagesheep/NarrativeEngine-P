@@ -3,7 +3,7 @@ import { buildMovementContract } from '../turn/storyMovement';
 import type { GameContext, InventoryItemCategory, ChatMessage, NPCEntry, SceneEventType, LocationEntry, PlayerCharacter } from '../../types';
 import { CORE_FLOOR_TRAITS } from '../../types';
 import { countTokens } from '../infrastructure/tokenizer';
-import { minifyBookkeepingStub, minifySelectedInventory, minifySelectedProfile } from '../turn/contextMinifier';
+import { ALL_INVENTORY_CATEGORIES, PROFILE_FIELDS_BEYOND_STUB, minifyBookkeepingStub, minifySelectedInventory, minifySelectedProfile } from '../turn/contextMinifier';
 import { queryTraits, formatTraitsForContext } from '../retrieval/semanticMemory';
 import type { TraceCollector } from './traceCollector';
 import { fitBlock } from './fitToBudget';
@@ -42,6 +42,9 @@ export function buildVolatile(opts: {
     let notebookBlock = '';
     let locationBlock = '';
     let travelBlockStr = '';
+    // Recommender-picked versions, used only when the full ones don't fit.
+    let pickedInventoryBlock = '';
+    let pickedProfileBlock = '';
     const cappedStateTokens = () =>
         [characterBlock, sheetBlock, inventoryBlock, profileBlock, notebookBlock].reduce((sum, s) => sum + (s ? countTokens(s) : 0), 0);
 
@@ -65,22 +68,32 @@ export function buildVolatile(opts: {
             volatileParts.push(characterBlock);
         }
 
-        // Recommender-selected categories / fields
+        // The whole inventory and profile go out while they fit the Current State
+        // allowance. The recommender's picks are the fallback when they don't (below).
         const anyInventory = context.inventoryItems && context.inventoryItems.length > 0;
         const anyProfile = context.characterProfileData && context.characterProfileData.name;
 
-        if (anyInventory && inventoryCategories && inventoryCategories.length > 0) {
-            const invBlock = minifySelectedInventory(context.inventoryItems, inventoryCategories);
+        if (anyInventory) {
+            const invBlock = minifySelectedInventory(context.inventoryItems, [...ALL_INVENTORY_CATEGORIES]);
             if (invBlock) {
                 inventoryBlock = `[INVENTORY]\n${invBlock}`;
                 volatileParts.push(inventoryBlock);
             }
+            if (inventoryCategories && inventoryCategories.length > 0) {
+                const picked = minifySelectedInventory(context.inventoryItems, inventoryCategories);
+                if (picked) pickedInventoryBlock = `[INVENTORY]\n${picked}`;
+            }
         }
-        if (anyProfile && profileFields && profileFields.length > 0) {
-            const profBlock = minifySelectedProfile(context.characterProfileData, profileFields);
+        if (anyProfile) {
+            const fields = [...new Set([...(profileFields ?? []), ...PROFILE_FIELDS_BEYOND_STUB])];
+            const profBlock = minifySelectedProfile(context.characterProfileData, fields);
             if (profBlock) {
                 profileBlock = `[PROFILE]\n${profBlock}`;
                 volatileParts.push(profileBlock);
+            }
+            if (profileFields && profileFields.length > 0) {
+                const picked = minifySelectedProfile(context.characterProfileData, profileFields);
+                if (picked) pickedProfileBlock = `[PROFILE]\n${picked}`;
             }
         }
     } else if (context.characterProfileActive && context.characterProfile) {
@@ -123,6 +136,23 @@ export function buildVolatile(opts: {
         if (sheet) {
             sheetBlock = sheet;
             volatileParts.push(sheetBlock);
+        }
+    }
+    // Over the allowance with everything: fall back to the recommender's picks
+    // (inventory first, then profile) before the notebook takes the remainder.
+    if (budgetVolatile > 0) {
+        const swaps: [() => string, string, (s: string) => void, string][] = [
+            [() => inventoryBlock, pickedInventoryBlock, s => { inventoryBlock = s; }, 'inventory'],
+            [() => profileBlock, pickedProfileBlock, s => { profileBlock = s; }, 'profile'],
+        ];
+        for (const [get, picked, set, label] of swaps) {
+            const current = get();
+            if (cappedStateTokens() <= budgetVolatile) break;
+            if (!picked || !current || picked === current) continue;
+            const i = volatileParts.indexOf(current);
+            if (i >= 0) volatileParts[i] = picked;
+            set(picked);
+            collector.addTrace({ source: 'Current State', classification: 'volatile_state', tokens: countTokens(picked), reason: `Full ${label} did not fit the Current State allowance (${budgetVolatile} t); sent the recommender's picks`, included: true, position: 'system_dynamic' });
         }
     }
     if (!hasSmart && context.inventoryActive && context.inventory) {
@@ -445,7 +475,7 @@ export function buildPcSheetBlock(pc: PlayerCharacter | null | undefined): strin
         if (clipped) lines.push(`${label}: ${clipped}`);
     };
     add('Aliases', pc.aliases, 80);
-    add('Appearance', pc.appearance, 400);
+    add('Appearance', pc.appearance, 900);
     add('Personality', pc.personality, 300);
     if (pc.personalityHex) lines.push(`Temperament: ${describeHex(pc.personalityHex)}`);
     if (pc.traits?.length) lines.push(`Traits: ${pc.traits.join(', ')}`);

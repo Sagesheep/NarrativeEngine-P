@@ -1,6 +1,7 @@
 import type { ChatMessage, NPCEntry, PlayerCharacter } from '../../types';
 import type { ModelRequest } from '../turn/hostFacade';
 import { sanitizeSignatureKit } from '../npc/signatureKit';
+import { mergeAppearance } from '../npc/appearanceMerge';
 import { renderPrompt } from '../prompts/promptRegistry';
 
 export const ALLOWED_CHANGE_KEYS = new Set([
@@ -108,6 +109,14 @@ export async function checkCharacterDrift(
             const merged = sanitizeSignatureKit(changes.signatureKit, pc.signatureKit);
             if (merged) changes.signatureKit = merged;
             else delete (changes as Partial<PlayerCharacter>).signatureKit;
+        }
+
+        // Appearance — a bare change ("now wears a navy shirt") is added to the
+        // stored paragraph instead of replacing it.
+        if (changes.appearance !== undefined) {
+            const merged = mergeAppearance(pc.appearance, changes.appearance);
+            if (merged && merged !== pc.appearance) changes.appearance = merged;
+            else delete (changes as Partial<PlayerCharacter>).appearance;
         }
 
         // Wants — preserve `short` (engine-managed), merge medium/long only.

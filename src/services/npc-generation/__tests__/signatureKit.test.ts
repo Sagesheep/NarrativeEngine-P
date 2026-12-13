@@ -67,13 +67,13 @@ describe('NPC Signature Kit (v1)', () => {
             expect(kit!.abilities).toEqual(['fire magic']);
         });
 
-        it('truncates over-length entries to 48 chars (trimmed)', () => {
+        it('truncates over-length new entries to 80 chars (trimmed)', () => {
             const long = 'x'.repeat(100);
             const raw = { equipment: [long], abilities: [] };
             const kit = sanitizeSignatureKit(raw);
             expect(kit).toBeDefined();
-            expect(kit!.equipment[0].length).toBe(48);
-            expect(kit!.equipment[0]).toBe('x'.repeat(48));
+            expect(kit!.equipment[0].length).toBe(80);
+            expect(kit!.equipment[0]).toBe('x'.repeat(80));
         });
 
         it('caps element to 20 chars', () => {
@@ -244,6 +244,47 @@ describe('NPC Signature Kit (v1)', () => {
             const merged = sanitizeSignatureKit({ equipment: [] }, gearOnly);
             // All channels empty, no element → undefined → write-back deletes changes.signatureKit.
             expect(merged).toBeUndefined();
+        });
+
+        it('add/remove edits the stored list and keeps long stored entries word for word', () => {
+            const longKit: NPCSignatureKit = {
+                equipment: [
+                    'High-end custom cyberdeck (Arasaka prototype, stolen during escape)',
+                    'Monowire (concealed in left index finger, netrunner\'s last resort)',
+                    'Chevillon Emperor access (Falco\'s vehicle, when needed)',
+                ],
+                abilities: ['ICE breaking'],
+            };
+            const merged = sanitizeSignatureKit({ equipment: {
+                remove: ['Chevillon Emperor access'],
+                add: ['Mechanical wristwatch with moon-phase dial (gift from Wilk)'],
+            } }, longKit);
+            expect(merged!.equipment).toEqual([
+                longKit.equipment[0],
+                longKit.equipment[1],
+                'Mechanical wristwatch with moon-phase dial (gift from Wilk)',
+            ]);
+            expect(merged!.abilities).toEqual(['ICE breaking']);
+        });
+
+        it('a re-sent full list keeps stored entries the model shortened', () => {
+            const longKit: NPCSignatureKit = {
+                equipment: ['Monowire (concealed in left index finger, netrunner\'s last resort)', 'Kiroshi optics'],
+                abilities: [],
+            };
+            const merged = sanitizeSignatureKit({ equipment: ['Monowire (concealed in left index finger, netrun', 'Kiroshi optics', 'Wristwatch'] }, longKit);
+            expect(merged!.equipment).toEqual([longKit.equipment[0], 'Kiroshi optics', 'Wristwatch']);
+        });
+
+        it('add to a full list keeps the stored entries and drops the overflow', () => {
+            const full: NPCSignatureKit = { equipment: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'], abilities: [] };
+            const merged = sanitizeSignatureKit({ equipment: { add: ['new thing'] } }, full);
+            expect(merged!.equipment).toEqual(full.equipment);
+        });
+
+        it('add of an entry already in the list does not duplicate it', () => {
+            const merged = sanitizeSignatureKit({ equipment: { add: ['excalibur (HOLY longsword)'] } }, targetNpcKit);
+            expect(merged!.equipment).toEqual(['Excalibur (holy longsword)']);
         });
 
         it('garbage raw (non-object) is a no-op — existing kit is returned unchanged', () => {

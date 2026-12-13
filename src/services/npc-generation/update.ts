@@ -5,6 +5,7 @@ import { relationBand, describeHex } from '../npc/agency/agencyBands';
 import { hexDelta } from '../npc/agency/agencyDrift';
 import { applyRelationTone, isRelationTone } from '../npc/relationMeter';
 import { normalizeRelations } from '../npc/relationDedupe';
+import { mergeAppearance } from '../npc/appearanceMerge';
 import { readPcAffinity } from '../npc/affinityAccess';
 import type { LegacyNpcFields } from '../npc/retireLegacyFields';
 import { renderPrompt } from '../prompts/promptRegistry';
@@ -219,6 +220,13 @@ export async function updateExistingNPCs(
                                 ? incoming.long.trim()
                                 : existingWants.long,
                         };
+                    }
+
+                    // Appearance — a bare change is added to the stored paragraph, not swapped in.
+                    if (changes.appearance !== undefined) {
+                        const merged = mergeAppearance(targetNpc.appearance, changes.appearance);
+                        if (merged && merged !== targetNpc.appearance) changes.appearance = merged;
+                        else delete (changes as Partial<NPCEntry>).appearance;
                     }
 
                     // NPC Signature Kit (v1) — sanitize + per-channel supersession merge. The

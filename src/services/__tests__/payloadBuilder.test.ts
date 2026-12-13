@@ -949,6 +949,28 @@ describe('buildPayload — scenario 9: smart bookkeeping vs legacy', () => {
         expect(allContent).toContain('[INVENTORY]');
     });
 
+    it('smart bookkeeping: the whole inventory is sent when it fits, not only the picked categories', () => {
+        const item = (id: string, name: string, category: string) => ({
+            id, name, qty: 1, category, keywords: [], equipped: false, lastUsedScene: '001', importance: 5, notes: '',
+        });
+        const ctx = {
+            ...baseContext(),
+            smartBookkeepingActive: true,
+            characterProfileData: {
+                name: 'Gareth', race: 'Human', class: 'Fighter', level: 5, hp: { current: 40, max: 50 },
+                stats: {}, skills: ['Athletics'], abilities: [], traits: [], notes: '',
+            },
+            inventoryItems: [item('i1', 'Iron Sword', 'weapon'), item('i2', 'Lucky Coin', 'misc'), item('i3', 'Gate Key', 'key')],
+        } as unknown as GameContext;
+
+        const result = buildPayload({ settings: baseSettings(), context: ctx, history: [], userMessage: 'I draw my sword.', inventoryCategories: ['weapon'], profileFields: ['name'] });
+        const allContent = result.messages.map(m => m.content as string).join('\n');
+        expect(allContent).toContain('Iron Sword');
+        expect(allContent).toContain('Lucky Coin');
+        expect(allContent).toContain('Gate Key');
+        expect(allContent).toContain('SK:Athletics');
+    });
+
     it('smart bookkeeping: [PROFILE] block appears when profileFields provided', () => {
         const ctx = {
             ...baseContext(),
