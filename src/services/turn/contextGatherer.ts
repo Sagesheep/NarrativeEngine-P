@@ -131,6 +131,7 @@ async function gatherRelationshipStances(
         sceneKey,
         sceneMood: 'logistical',
         sceneContext,
+        messages: data?.messages ?? state.messages,
         maxTokens: blockTokenCap(
             BUILTIN_IDS.stance,
             getBuiltinTokenCap(BUILTIN_IDS.stance)?.default ?? 1200,

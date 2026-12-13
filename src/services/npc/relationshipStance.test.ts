@@ -8,6 +8,7 @@ import {
     buildRelationshipStancePrompt,
     clearRelationshipStanceCache,
     computeRelationshipStances,
+    STANCE_REFRESH_TURNS,
     formatRelationshipStanceRecord,
     renderRelationshipStanceBlock,
     type RelationshipStanceInput,
@@ -113,6 +114,77 @@ describe('relationship stance reasoning', () => {
 
         expect(call).toHaveBeenCalledTimes(1);
         expect(secondResult).toBe(firstResult);
+    });
+
+    describe('saved stance expiry', () => {
+        // History as the gather reads it: up to the last GM reply, before this turn's input.
+        function history(turns: number): { id: string; role: string }[] {
+            return Array.from({ length: turns }, (_, turn) => [
+                { id: `u${turn}`, role: 'user' },
+                { id: `g${turn}`, role: 'assistant' },
+            ]).flat();
+        }
+
+        it('reuses the stance on the next turns of the same scene', async () => {
+            const first = input({ messages: history(1) });
+            const call = first.modelCall as ReturnType<typeof vi.fn>;
+            const firstResult = await computeRelationshipStances(first);
+            const nextResult = await computeRelationshipStances({ ...first, messages: history(2) });
+            expect(call).toHaveBeenCalledTimes(1);
+            expect(nextResult).toBe(firstResult);
+        });
+
+        it('makes it again when the same turn is regenerated', async () => {
+            const first = input({ messages: history(3) });
+            const call = first.modelCall as ReturnType<typeof vi.fn>;
+            await computeRelationshipStances(first);
+            await computeRelationshipStances({ ...first, messages: history(3) });
+            expect(call).toHaveBeenCalledTimes(2);
+        });
+
+        it('makes it again after the history is rewound past its turn', async () => {
+            const first = input({ messages: history(3) });
+            const call = first.modelCall as ReturnType<typeof vi.fn>;
+            await computeRelationshipStances(first);
+            await computeRelationshipStances({ ...first, messages: history(2) });
+            expect(call).toHaveBeenCalledTimes(2);
+        });
+
+        it(`makes it again after ${STANCE_REFRESH_TURNS} turns`, async () => {
+            const first = input({ messages: history(1) });
+            const call = first.modelCall as ReturnType<typeof vi.fn>;
+            await computeRelationshipStances(first);
+            await computeRelationshipStances({ ...first, messages: history(STANCE_REFRESH_TURNS) });
+            expect(call).toHaveBeenCalledTimes(1);
+            await computeRelationshipStances({ ...first, messages: history(1 + STANCE_REFRESH_TURNS) });
+            expect(call).toHaveBeenCalledTimes(2);
+        });
+
+        it('makes it again when an on-stage NPC gains a memory', async () => {
+            const first = input({ messages: history(1) });
+            const call = first.modelCall as ReturnType<typeof vi.fn>;
+            await computeRelationshipStances(first);
+            await computeRelationshipStances({
+                ...first,
+                messages: history(2),
+                relationshipMemoriesNpcToMc: [
+                    ...first.relationshipMemoriesNpcToMc,
+                    memory('Mira', '012', 'shared a meal', 'tender', 'passing'),
+                ],
+            });
+            expect(call).toHaveBeenCalledTimes(2);
+        });
+
+        it('shares a pass still in flight, even for the same history', async () => {
+            const first = input({ messages: history(1) });
+            const call = first.modelCall as ReturnType<typeof vi.fn>;
+            const [a, b] = await Promise.all([
+                computeRelationshipStances(first),
+                computeRelationshipStances(first),
+            ]);
+            expect(call).toHaveBeenCalledTimes(1);
+            expect(b).toBe(a);
+        });
     });
 
     it('recomputes after a material scene-key shift', async () => {
