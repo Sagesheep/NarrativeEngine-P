@@ -5,6 +5,7 @@ import { useUtilityCalls, clearHistory } from '../../services/llm/utilityCallTra
 import type { UtilityCallStatus } from '../../services/llm/utilityCallTracker';
 import { useCacheTelemetry, hitRatio, totalsForDay, clearCacheTelemetry } from '../../services/llm/cacheTelemetry';
 import { useSceneStakesFallbackCount, resetSceneStakesFallbackCount } from '../../services/turn/sceneStakesTelemetry';
+import { BugReportSection } from './BugReportSection';
 
 function CacheTelemetrySection() {
     const rollup = useCacheTelemetry();
@@ -72,6 +73,7 @@ export function DebugTab() {
         <div className="space-y-6">
             <label className="text-text-dim text-xs uppercase tracking-widest font-bold block">Debug</label>
 
+            <BugReportSection />
             <div className="bg-void p-4 border border-border rounded">
                 <button
                     className="w-full flex items-center justify-between"
