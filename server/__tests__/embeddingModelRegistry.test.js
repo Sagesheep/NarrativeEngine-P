@@ -32,6 +32,38 @@ describe('embedding model registry', () => {
         expect(EMBEDDING_MODELS.multilingual.approxDownloadMB).toBeGreaterThan(0);
     });
 
+    it('offers larger e5 tiers with the same prefixes and pooling', () => {
+        expect(EMBEDDING_MODELS['multilingual-base']).toMatchObject({
+            id: 'Xenova/multilingual-e5-base', dims: 768, pooling: 'mean', queryPrefix: 'query: ', passagePrefix: 'passage: ',
+        });
+        expect(EMBEDDING_MODELS['multilingual-large']).toMatchObject({
+            id: 'Xenova/multilingual-e5-large', dims: 1024, pooling: 'mean', queryPrefix: 'query: ', passagePrefix: 'passage: ',
+        });
+    });
+
+    it('offers gte-modernbert as a compact English option with CLS pooling and no prefixes', () => {
+        expect(EMBEDDING_MODELS['english-gte']).toMatchObject({
+            id: 'Alibaba-NLP/gte-modernbert-base', dims: 768, dtype: 'q8', pooling: 'cls', queryPrefix: '', passagePrefix: '',
+        });
+    });
+
+    it('gives every model a key matching its entry, a pooling, a weights file and a download size', () => {
+        for (const [key, spec] of Object.entries(EMBEDDING_MODELS)) {
+            expect(spec.key).toBe(key);
+            expect(['mean', 'cls']).toContain(spec.pooling);
+            expect(spec.weightsFile).toBe('onnx/model_quantized.onnx');
+            expect(spec.approxDownloadMB).toBeGreaterThan(0);
+            // Scene passages are ~1,500 characters; every model must read at least that.
+            expect(spec.maxInputTokens).toBeGreaterThanOrEqual(512);
+        }
+    });
+
+    it('gives each model its own model id and provider', () => {
+        const specs = Object.values(EMBEDDING_MODELS);
+        expect(new Set(specs.map(s => s.id)).size).toBe(specs.length);
+        expect(new Set(specs.map(s => s.provider)).size).toBe(specs.length);
+    });
+
     it('falls back to the default spec for an unknown key', () => {
         expect(getModelSpec('klingon')).toBe(EMBEDDING_MODELS.english);
         expect(getModelSpec(undefined)).toBe(EMBEDDING_MODELS.english);

@@ -13,17 +13,24 @@ const CACHE_DIR = path.join(DATA_DIR, '.embeddings_cache');
  *   dtype            transformers.js dtype; q8 loads onnx/model_quantized.onnx
  *   queryPrefix      put before text that is searched FOR (embedQuery)
  *   passagePrefix    put before text that is stored and searched (embedText/embedBatch)
+ *   pooling          how token vectors become one vector: 'mean' or 'cls' (first
+ *                    token). It must match the model's training; the wrong one
+ *                    still returns vectors, just bad ones.
  *   maxInputTokens   the model reads at most this many tokens; the tokenizer truncates
  *   approxDownloadMB weights + tokenizer, shown in settings before the download
  *
- * Multilingual pick: Xenova/multilingual-e5-small. It has a transformers.js ONNX
- * build with a q8 file (onnx/model_quantized.onnx, 118 MB, plus a 17 MB tokenizer),
- * uses mean pooling like mxbai (so the same pipeline call works), covers ~100
- * languages including Polish, and is fast on CPU. The alternative, Xenova/bge-m3,
- * is 570 MB at q8, uses CLS pooling and is several times slower per passage on
- * CPU; its 8k context buys nothing here because scenes are embedded as
- * ~1,500-character passages. e5 is trained with "query: " / "passage: " prefixes
- * and loses quality without them.
+ * English alternative: Alibaba-NLP/gte-modernbert-base (149M params, q8 150 MB,
+ * Apache-2.0). On its model card's comparison it edges mxbai on retrieval (BEIR
+ * 55.3 vs MTEB retrieval 54.4) at under half the size, so it is faster on CPU; it
+ * reads 8k tokens and takes no prefixes. CLS pooling.
+ *
+ * Multilingual tiers: Xenova/multilingual-e5-small / -base / -large, the same model
+ * family at three sizes (q8: 135 / 280 / 560 MB). On PIRB, the 41-task Polish
+ * retrieval benchmark, they score 50.7 / 53.1 / 57.3 NDCG@10. All use mean pooling
+ * and the "query: " / "passage: " prefixes, and lose quality without them.
+ * Xenova/bge-m3 was passed over: 570 MB at q8, several times slower per passage on
+ * CPU, and no better than e5-large; its 8k context buys nothing here because
+ * scenes are embedded as ~1,500-character passages.
  */
 export const EMBEDDING_MODELS = Object.freeze({
     english: Object.freeze({
@@ -37,10 +44,25 @@ export const EMBEDDING_MODELS = Object.freeze({
         // none (model card).
         queryPrefix: 'Represent this sentence for searching relevant passages: ',
         passagePrefix: '',
+        pooling: 'mean',
         maxInputTokens: 512,
         approxDownloadMB: 340,
         weightsFile: 'onnx/model_quantized.onnx',
     }),
+    'english-gte': Object.freeze({
+        key: 'english-gte',
+        id: 'Alibaba-NLP/gte-modernbert-base',
+        provider: 'local-gte-modernbert',
+        dims: 768,
+        dtype: 'q8',
+        queryPrefix: '',
+        passagePrefix: '',
+        pooling: 'cls',
+        maxInputTokens: 8192,
+        approxDownloadMB: 155,
+        weightsFile: 'onnx/model_quantized.onnx',
+    }),
+    // Key kept as 'multilingual' (not 'multilingual-small'): saved settings use it.
     multilingual: Object.freeze({
         key: 'multilingual',
         id: 'Xenova/multilingual-e5-small',
@@ -49,8 +71,35 @@ export const EMBEDDING_MODELS = Object.freeze({
         dtype: 'q8',
         queryPrefix: 'query: ',
         passagePrefix: 'passage: ',
+        pooling: 'mean',
         maxInputTokens: 512,
         approxDownloadMB: 135,
+        weightsFile: 'onnx/model_quantized.onnx',
+    }),
+    'multilingual-base': Object.freeze({
+        key: 'multilingual-base',
+        id: 'Xenova/multilingual-e5-base',
+        provider: 'local-e5-multilingual-base',
+        dims: 768,
+        dtype: 'q8',
+        queryPrefix: 'query: ',
+        passagePrefix: 'passage: ',
+        pooling: 'mean',
+        maxInputTokens: 512,
+        approxDownloadMB: 295,
+        weightsFile: 'onnx/model_quantized.onnx',
+    }),
+    'multilingual-large': Object.freeze({
+        key: 'multilingual-large',
+        id: 'Xenova/multilingual-e5-large',
+        provider: 'local-e5-multilingual-large',
+        dims: 1024,
+        dtype: 'q8',
+        queryPrefix: 'query: ',
+        passagePrefix: 'passage: ',
+        pooling: 'mean',
+        maxInputTokens: 512,
+        approxDownloadMB: 580,
         weightsFile: 'onnx/model_quantized.onnx',
     }),
 });
@@ -231,7 +280,7 @@ export async function downloadModel(key, onProgress) {
     if (!spec) throw new Error(`Unknown embedding model: ${key}`);
     const model = await createExtractor(spec, onProgress);
     // One inference proves the files are usable, not just present.
-    await model('warmup', { pooling: 'mean', normalize: true });
+    await model('warmup', { pooling: spec.pooling, normalize: true });
     return model;
 }
 
@@ -262,7 +311,7 @@ export async function warmup() {
         try {
             const start = Date.now();
             const model = await loadModel();
-            const result = await model('warmup', { pooling: 'mean', normalize: true });
+            const result = await model('warmup', { pooling: activeSpec().pooling, normalize: true });
             void result;
             modelReady = true;
             const ms = Date.now() - start;
@@ -291,9 +340,10 @@ function assertGeneration(gen) {
 
 async function runInference(texts) {
     const gen = generation;
+    const { pooling } = activeSpec();
     const model = await loadModel();
     assertGeneration(gen);
-    const output = await model(texts, { pooling: 'mean', normalize: true });
+    const output = await model(texts, { pooling, normalize: true });
     assertGeneration(gen);
     modelReady = true;
     const data = output.data;
@@ -394,8 +444,8 @@ export async function embedQuery(text) {
 
 // A scene is embedded as passages of its own prose and ranked by its best passage,
 // so the whole scene is searchable: GMs often recap the deal or the outcome at the
-// END of a scene. Both registry models read at most 512 tokens per input (see
-// `maxInputTokens`); ~1,500 characters plus the context line stays under that.
+// END of a scene. The smallest input limit among the registry models is 512 tokens
+// (see `maxInputTokens`); ~1,500 characters plus the context line stays under that.
 const PASSAGE_CHARS = 1500;
 const MAX_PASSAGES_PER_SCENE = 16;
 

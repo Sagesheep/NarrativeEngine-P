@@ -1078,10 +1078,14 @@ export const en = {
 
     // ── Settings → Advanced → Embedding model ────────────────────────────
     'settings.embeddingModel.title': 'Memory Search Model',
-    'settings.embeddingModel.help': 'The model that finds past scenes, lore and rules by meaning. The built-in model understands English only; pick Multilingual if you play in another language.',
+    'settings.embeddingModel.help': 'The model that finds past scenes, lore and rules by meaning. The English models understand English only; pick a Multilingual one if you play in another language. Bigger models find things more reliably but index more slowly.',
     'settings.embeddingModel.english': 'English (built-in)',
-    'settings.embeddingModel.multilingual': 'Multilingual (download ~{{size}} MB)',
-    'settings.embeddingModel.multilingualReady': 'Multilingual (downloaded)',
+    'settings.embeddingModel.englishGte': 'English — compact, faster',
+    'settings.embeddingModel.multilingualSmall': 'Multilingual — small, fastest',
+    'settings.embeddingModel.multilingualBase': 'Multilingual — balanced',
+    'settings.embeddingModel.multilingualLarge': 'Multilingual — best quality, slower',
+    'settings.embeddingModel.withSize': '{{name}} (download ~{{size}} MB)',
+    'settings.embeddingModel.withDownloaded': '{{name}} (downloaded)',
     'settings.embeddingModel.active': 'Active',
     'settings.embeddingModel.download': 'Download and switch',
     'settings.embeddingModel.switch': 'Switch to this model',

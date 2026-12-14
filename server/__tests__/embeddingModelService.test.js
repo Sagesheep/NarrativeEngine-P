@@ -68,11 +68,17 @@ afterAll(() => {
 });
 
 describe('embedding model service', () => {
-    it('reports both models and which is running', () => {
+    it('reports every model and which is running', () => {
         const s = svc.getEmbeddingModelStatus();
         expect(s.active).toBe('english');
         expect(s.selected).toBe('english');
-        expect(s.models.map(m => [m.key, m.downloaded])).toEqual([['english', true], ['multilingual', false]]);
+        expect(s.models.map(m => [m.key, m.downloaded])).toEqual([
+            ['english', true],
+            ['english-gte', false],
+            ['multilingual', false],
+            ['multilingual-base', false],
+            ['multilingual-large', false],
+        ]);
         expect(s.models.find(m => m.key === 'multilingual').approxDownloadMB).toBeGreaterThan(0);
     });
 

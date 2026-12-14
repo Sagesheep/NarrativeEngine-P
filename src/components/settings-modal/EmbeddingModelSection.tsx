@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Download, Loader2, RefreshCw } from 'lucide-react';
 import { API_BASE } from '../../lib/apiBase';
 import { useTranslation } from '../../i18n/useTranslation';
+import type { TranslateKey } from '../../i18n';
 import { toast } from '../Toast';
 
 /** Mirrors `getEmbeddingModelStatus` in server/services/embeddingModelService.js. */
@@ -17,6 +18,15 @@ export type EmbeddingModelStatus = {
 const POLL_MS = 1000;
 // Decimal MB, matching the registry's approxDownloadMB.
 const mb = (bytes: number) => (bytes / 1e6).toFixed(0);
+
+// Registry key (server/lib/embedder.js EMBEDDING_MODELS) → display name.
+const MODEL_NAME_KEYS: Record<string, TranslateKey> = {
+    english: 'settings.embeddingModel.english',
+    'english-gte': 'settings.embeddingModel.englishGte',
+    multilingual: 'settings.embeddingModel.multilingualSmall',
+    'multilingual-base': 'settings.embeddingModel.multilingualBase',
+    'multilingual-large': 'settings.embeddingModel.multilingualLarge',
+};
 
 /**
  * Settings → Advanced: pick the model semantic recall runs on. English is built in;
@@ -68,20 +78,17 @@ export function EmbeddingModelSection({ detail }: { detail?: string }) {
 
     const downloading = status.download.state === 'downloading';
     const selected = (downloading ? status.download.key : null) ?? choice ?? status.active;
-    const multilingual = status.models.find(m => m.key === 'multilingual');
     const reindexing = status.reindex.state === 'running';
     const busy = downloading || reindexing || submitting;
     const target = status.models.find(m => m.key === selected);
     const needsDownload = !!target && target.key !== status.defaultKey && !target.downloaded;
 
-    const label = (key: string) => {
-        if (key === 'english') return t('settings.embeddingModel.english');
-        if (key === 'multilingual') {
-            return multilingual?.downloaded
-                ? t('settings.embeddingModel.multilingualReady')
-                : t('settings.embeddingModel.multilingual', { size: String(multilingual?.approxDownloadMB ?? '') });
-        }
-        return key;
+    const label = (m: EmbeddingModelStatus['models'][number]) => {
+        const name = MODEL_NAME_KEYS[m.key] ? t(MODEL_NAME_KEYS[m.key]) : m.key;
+        if (m.key === status.defaultKey) return name;
+        return m.downloaded
+            ? t('settings.embeddingModel.withDownloaded', { name })
+            : t('settings.embeddingModel.withSize', { name, size: String(m.approxDownloadMB) });
     };
 
     const apply = async () => {
@@ -137,7 +144,7 @@ export function EmbeddingModelSection({ detail }: { detail?: string }) {
                             onChange={() => setChoice(m.key)}
                         />
                         <div className="flex-1">
-                            <div className="text-[11px] font-bold text-text-primary">{label(m.key)}</div>
+                            <div className="text-[11px] font-bold text-text-primary">{label(m)}</div>
                             <div className="text-[9px] text-text-dim">
                                 {m.id.split('/').pop()} · {m.dims}-dim
                                 {m.key === status.active && detail ? ` · ${detail}` : ''}
