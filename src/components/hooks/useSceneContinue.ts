@@ -254,7 +254,8 @@ export function useSceneContinue(messageId: string | null) {
                     useAppStore.setState({ messages: updated });
                 }
             }
-            toast.error('Continue failed — your reply is unchanged.');
+            const reason = err instanceof Error ? err.message : String(err);
+            toast.error(`Continue failed: ${reason.slice(0, 200)}. Your reply is unchanged.`);
         } finally {
             setContinueLoading(false);
             abortRef.current = null;

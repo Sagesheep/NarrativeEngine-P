@@ -1,4 +1,5 @@
 import { applyInjections, injectionTrigger, activeInjections, injectionText } from '../payload/promptInjections';
+import { MESSAGE_OVERHEAD_TOKENS, requestTokens, trimOldestHistory } from '../payload/fitRequest';
 import { countTokens } from '../infrastructure/tokenizer';
 import type { EndpointConfig, LLMProvider, ProviderConfig, SamplingConfig, ThinkingEffort } from '../../types';
 import { uid } from '../../utils/uid';
@@ -90,14 +91,22 @@ export async function sendMessage(
         const trigger = injectionTrigger(trackingLabel);
         const injections = requestState.activeCampaignId ? requestState.context?.promptInjections : undefined;
         if (trigger) {
-            const tokens = activeInjections(injections, trigger).reduce((sum, item) => sum + countTokens(injectionText(item)) + 8, 0);
+            const tokens = activeInjections(injections, trigger).reduce((sum, item) => sum + countTokens(injectionText(item)) + MESSAGE_OVERHEAD_TOKENS, 0);
             if (tokens >= (settings.contextLimit || 8192)) throw new Error('Prompt injections exceed the context budget. Shorten or disable an injection.');
         }
-        const requestMessages = trigger ? applyInjections(messages, injections, trigger, format) : messages;
-        if (requestMessages !== messages) {
-            const requestTokens = requestMessages.reduce((sum, message) => sum + countTokens(message.content ?? '') + 8, 0);
-            if (requestTokens > (settings.contextLimit || 8192)) {
-                throw new Error('This request plus prompt injections exceeds the context budget. Shorten the injections or start a new turn to refit history.');
+        let requestMessages = trigger ? applyInjections(messages, injections, trigger, format) : messages;
+        if (trigger && requestMessages !== messages) {
+            // A cached payload (Retry, swipe, Continue) or a turn grown by tool results can
+            // outgrow the limit it was fitted to: give up the oldest history before failing.
+            const limit = settings.contextLimit || 8192;
+            const excess = requestTokens(requestMessages) - limit;
+            if (excess > 0) {
+                const trimmed = trimOldestHistory(messages, excess, trigger);
+                requestMessages = applyInjections(trimmed, injections, trigger, format);
+                console.warn(`[LLM] Request was ${excess} tokens over the context budget; dropped ${messages.length - trimmed.length} oldest history message(s).`);
+                if (requestTokens(requestMessages) > limit) {
+                    throw new Error('This request plus prompt injections exceeds the context budget even without older history. Raise the context limit or shorten the injections.');
+                }
             }
         }
         const payload = buildChatBody(provider, requestMessages, { stream: streaming, tools: tools ?? [], sampling, thinkingEffort });

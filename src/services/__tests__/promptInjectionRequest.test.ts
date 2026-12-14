@@ -49,7 +49,33 @@ describe('injections at the streaming request boundary', () => {
     });
 });
 
-it('rejects injections that overflow an older cached request without sending it', async () => {
+it.each([
+    ['swipe-generation', ['Old player ', 'Old reply ', 'Current turn'], 'Current turn'],
+    ['scene-continue', ['Old player ', 'Old reply ', 'Current turn', 'Reply so far', 'Keep going'], 'Current turn'],
+])('trims the oldest history of an over-budget cached %s request and sends it', async (label, contents, firstKept) => {
+    state.settings.contextLimit = 100;
+    state.context.promptInjections = [{
+        id: 'a', name: 'Direction', content: 'Added instruction', enabled: true,
+        role: 'system', depth: 0, mode: 'message', triggers: ['swipe', 'continue'],
+    }];
+    vi.mocked(llmFetch).mockImplementation(async () => ({ ok: true, body: new ReadableStream({ start(c) { c.close(); } }) }) as Response);
+    const input = [
+        { role: 'system' as const, content: 'Rules' },
+        ...contents.map((content, i) => ({ role: (i % 2 ? 'assistant' : 'user') as 'user' | 'assistant', content: content.endsWith(' ') ? content.repeat(40) : content })),
+    ];
+    const before = structuredClone(input);
+    const onError = vi.fn();
+    await sendMessage(provider, input, vi.fn(), vi.fn(), onError, undefined, undefined, undefined, undefined, label);
+    state.settings.contextLimit = 8192;
+    expect(onError).not.toHaveBeenCalled();
+    const sent = JSON.parse(vi.mocked(llmFetch).mock.calls[0][1]?.body as string).messages;
+    expect(sent[0].content).toBe('Rules');
+    expect(sent[1].content).toBe(firstKept);
+    expect(sent.at(-1).content).toBe('Added instruction');
+    expect(input).toEqual(before);
+});
+
+it('rejects a request whose current turn alone overflows, without sending it', async () => {
     state.settings.contextLimit = 40;
     state.context.promptInjections = [{
         id: 'a', name: 'Direction', content: 'Added instruction', enabled: true,
@@ -59,7 +85,7 @@ it('rejects injections that overflow an older cached request without sending it'
     await sendMessage(provider, [{ role: 'user', content: 'Long cached message. '.repeat(40) }], vi.fn(), vi.fn(), onError,
         undefined, undefined, undefined, undefined, 'swipe-generation');
     expect(llmFetch).not.toHaveBeenCalled();
-    expect(onError).toHaveBeenCalledWith(expect.stringContaining('refit history'));
+    expect(onError).toHaveBeenCalledWith(expect.stringContaining('exceeds the context budget'));
     state.settings.contextLimit = 8192;
 });
 

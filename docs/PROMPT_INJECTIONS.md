@@ -13,7 +13,7 @@ Open **Injection Modifier** in the chat sidebar, beside Gallery. Toggle cards di
 
 Cards are stored in campaign context and travel with campaign saves/backups/exports. Switching AI presets does not change them; switching campaigns loads a separate list. Deleting a card can be undone within the editor; undo is cleared when switching campaigns. Legacy preset injections are never applied automatically. If any exist, **Copy from old preset injections** can copy them into the current campaign without changing the original.
 
-Story AI cards are applied at the streaming request boundary for story generation, never written into chat history or cached swipe payloads. Context assembly reserves space for enabled Story AI cards. If a changed injection overflows an older cached request, shorten the injection or start a new turn to refit history. Tool call/result pairs remain intact. Background helper calls receive only the cards aimed at them.
+Story AI cards are applied at the streaming request boundary for story generation, never written into chat history or cached swipe payloads. Context assembly reserves space for enabled Story AI cards. If an injection or tool result pushes a request over the limit (including a cached Retry, swipe or Continue), the oldest history messages are left out of that request. It fails only if it still does not fit without them. Tool call/result pairs remain intact. Background helper calls receive only the cards aimed at them.
 
 ## Helper-prompt cards
 
