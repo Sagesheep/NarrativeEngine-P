@@ -5,7 +5,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { api } from '../../services/llm/apiClient';
 import { ChapterCard } from './ChapterCard';
 import { BookCard } from './BookCard';
-import { bookOf, unbookedSealed, BOOK_AUTO_CLOSE_CHAPTERS } from '../../services/archive-memory/bookEngine';
+import { bookOf, unbookedSealed, BOOK_AUTO_CLOSE_CHAPTERS, KEEP_LOOSE_CHAPTERS } from '../../services/archive-memory/bookEngine';
 import { closeBookThrough, proposeBooksForExisting, buildBooks, regenerateBook, updateBook, removeLastBook } from '../../services/archive-memory/bookService';
 import { ResolvedStatePanel } from './ResolvedStatePanel';
 import { runCombinedSeal } from '../../services/turn/postTurnPipeline';
@@ -432,7 +432,7 @@ export const ChapterTab: React.FC = () => {
                 `Build ${breaks.length} book${breaks.length === 1 ? '' : 's'}?\n\n` +
                 `${provider ? 'Suggested by the AI at story breaks' : 'No summarizer AI is configured, so these are fixed groups'} (max ${BOOK_AUTO_CLOSE_CHAPTERS} chapters each):\n\n` +
                 `${groups.join('\n')}` +
-                (left > 0 ? `\n\n${left} newer chapter${left === 1 ? '' : 's'} stay loose until the current arc ends.` : '') +
+                (left > 0 ? `\n\n${left} newer chapter${left === 1 ? '' : 's'} stay loose (the newest ${KEEP_LOOSE_CHAPTERS} always do, so the GM keeps their own summaries).` : '') +
                 `\n\n${provider ? `Each book gets an AI-written summary (${breaks.length} call${breaks.length === 1 ? '' : 's'}). ` : ''}` +
                 'You can unbind the newest book later and bind by hand with "End Book Here".'
             );
@@ -757,9 +757,10 @@ export const ChapterTab: React.FC = () => {
             )}
 
             {/* A backlog of loose sealed chapters: campaigns from before books, or ones
-                that ran with auto-seal off. New play binds a book every
-                BOOK_AUTO_CLOSE_CHAPTERS chapters by itself. */}
-            {(buildProgress !== null || endBookIds.size >= BOOK_AUTO_CLOSE_CHAPTERS) && (
+                that ran with auto-seal off. New play binds a book of
+                BOOK_AUTO_CLOSE_CHAPTERS by itself once that many sit loose on top
+                of the KEEP_LOOSE_CHAPTERS newest. */}
+            {(buildProgress !== null || endBookIds.size >= BOOK_AUTO_CLOSE_CHAPTERS + KEEP_LOOSE_CHAPTERS) && (
                 <div className="-mx-4 sm:-mx-6 px-4 sm:mx-0 sm:px-0">
                     <button
                         onClick={handleBuildBooks}

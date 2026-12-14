@@ -6,6 +6,7 @@ import { llmCall } from '../../../utils/llmCall';
 import {
     reconcileBooks, unbookedSealed, enforceBreaks, makeBook, nextBookId, bookOf, chaptersInBook,
     parseBookSummary, parseJsonObject, summarizeBook, proposeBookBreaks, BOOK_AUTO_CLOSE_CHAPTERS,
+    KEEP_LOOSE_CHAPTERS, bindableChapters, chaptersDueForBook,
 } from '../bookEngine';
 import { renderLodChapters } from '../../payload/lodRenderer';
 import type { ArchiveBook, ArchiveChapter, ChatMessage } from '../../../types';
@@ -92,12 +93,34 @@ describe('reconcileBooks', () => {
 
 describe('enforceBreaks', () => {
     it('keeps proposed breaks in order and never lets a book exceed the max', () => {
-        expect(enforceBreaks(run(25, false), ['CH04', 'CH99', 'CH20'])).toEqual(['CH04', 'CH14', 'CH20']);
-        expect(BOOK_AUTO_CLOSE_CHAPTERS).toBe(10);
+        expect(enforceBreaks(run(50, false), ['CH04', 'CH99', 'CH40'])).toEqual(['CH04', 'CH24', 'CH40']);
+        expect(BOOK_AUTO_CLOSE_CHAPTERS).toBe(20);
     });
 
     it('falls back to fixed groups with no proposal', () => {
-        expect(enforceBreaks(run(21, false), [])).toEqual(['CH10', 'CH20']);
+        expect(enforceBreaks(run(41, false), [])).toEqual(['CH20', 'CH40']);
+    });
+});
+
+describe('auto-close', () => {
+    it('the newest KEEP_LOOSE_CHAPTERS sealed chapters are never bindable', () => {
+        expect(KEEP_LOOSE_CHAPTERS).toBe(10);
+        // 15 sealed + 1 open: only the oldest 5 sealed may go into a book.
+        expect(bindableChapters(run(16), []).map(c => c.chapterId)).toEqual(['CH01', 'CH02', 'CH03', 'CH04', 'CH05']);
+        expect(bindableChapters(run(8), [])).toEqual([]);
+    });
+
+    it('waits for a full book on top of the loose ten, then binds the oldest twenty', () => {
+        expect(chaptersDueForBook(run(30), [])).toBeNull(); // 29 sealed
+        const due = chaptersDueForBook(run(31), [])!; // 30 sealed: the just-sealed CH30 stays loose
+        expect(due.map(c => c.chapterId)).toEqual(run(20).map(c => c.chapterId));
+        expect(due.some(c => c.chapterId === 'CH30')).toBe(false);
+    });
+
+    it('after a book, the next waits for twenty more past the loose ten', () => {
+        const books = [book('BK01', 1, 100)]; // CH01-CH20
+        expect(chaptersDueForBook(run(50), books)).toBeNull(); // CH21-CH49 sealed: 29
+        expect(chaptersDueForBook(run(51), books)!.map(c => c.chapterId)[0]).toBe('CH21');
     });
 });
 
@@ -118,11 +141,11 @@ describe('AI calls', () => {
     });
 
     it('book breaks come from the AI, capped at the max; fixed groups when it fails', async () => {
-        vi.mocked(llmCall).mockResolvedValue('{"bookEnds":["ch05","CH17"]}');
-        expect(await proposeBookBreaks(provider, run(20, false))).toEqual(['CH05', 'CH15', 'CH17']);
+        vi.mocked(llmCall).mockResolvedValue('{"bookEnds":["ch05","CH37"]}');
+        expect(await proposeBookBreaks(provider, run(40, false))).toEqual(['CH05', 'CH25', 'CH37']);
         vi.mocked(llmCall).mockImplementation(async () => { throw new Error('down'); });
-        expect(await proposeBookBreaks(provider, run(20, false))).toEqual(['CH10', 'CH20']);
-        expect(await proposeBookBreaks(undefined, run(20, false))).toEqual(['CH10', 'CH20']);
+        expect(await proposeBookBreaks(provider, run(40, false))).toEqual(['CH20', 'CH40']);
+        expect(await proposeBookBreaks(undefined, run(40, false))).toEqual(['CH20', 'CH40']);
     });
 });
 
@@ -170,7 +193,7 @@ describe('recap with books', () => {
         expect(a.tierByBookId).toEqual({});
     });
 
-    it('108 chapters bound into 10-chapter books render about a dozen items, not 108', () => {
+    it('108 chapters bound into 20-chapter books render about a dozen items, not 108', () => {
         const many = run(108, false);
         const books: ArchiveBook[] = [];
         for (let i = 0; i + BOOK_AUTO_CLOSE_CHAPTERS <= many.length; i += BOOK_AUTO_CLOSE_CHAPTERS) {
@@ -178,7 +201,7 @@ describe('recap with books', () => {
         }
         const long = transcript(545);
         const r = renderLodChapters({ chapters: many, books, archiveIndex: [], messages: long, condensedUpToIndex: 540 * 2 - 1, budgetTokens: 1_000_000, config });
-        expect(Object.keys(r.tierByBookId)).toHaveLength(10);
+        expect(Object.keys(r.tierByBookId)).toHaveLength(5);
         expect(Object.keys(r.tierByChapterId)).toHaveLength(8);
     });
 });

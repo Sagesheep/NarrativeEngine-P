@@ -3,7 +3,7 @@
  */
 import type { ArchiveBook, ArchiveChapter, EndpointConfig, ProviderConfig } from '../../types';
 import { api } from '../llm/apiClient';
-import { BOOK_AUTO_CLOSE_CHAPTERS, makeBook, summarizeBook, unbookedSealed, proposeBookBreaks, chaptersInBook } from './bookEngine';
+import { makeBook, summarizeBook, unbookedSealed, bindableChapters, chaptersDueForBook, proposeBookBreaks, chaptersInBook } from './bookEngine';
 
 type Provider = ProviderConfig | EndpointConfig;
 
@@ -32,21 +32,27 @@ export async function closeBookThrough(
     return next;
 }
 
-/** After a seal: bind a book once BOOK_AUTO_CLOSE_CHAPTERS sealed chapters sit outside one. */
+/**
+ * After a seal: bind the oldest BOOK_AUTO_CLOSE_CHAPTERS loose chapters once that
+ * many sit outside a book on top of the KEEP_LOOSE_CHAPTERS newest ones.
+ */
 export async function autoCloseBookIfDue(campaignId: string, provider: Provider | undefined): Promise<ArchiveBook[] | null> {
     const chapters = await api.chapters.list(campaignId);
     const books = await api.books.list(campaignId, chapters);
-    const candidates = unbookedSealed(chapters, books);
-    if (candidates.length < BOOK_AUTO_CLOSE_CHAPTERS) return null;
-    return closeBookThrough(campaignId, candidates[BOOK_AUTO_CLOSE_CHAPTERS - 1].chapterId, provider);
+    const due = chaptersDueForBook(chapters, books);
+    if (!due) return null;
+    return closeBookThrough(campaignId, due[due.length - 1].chapterId, provider);
 }
 
-/** "Build Books" step 1: the AI's proposed book ends for chapters not yet in a book. */
+/**
+ * "Build Books" step 1: the AI's proposed book ends for chapters not yet in a
+ * book. The newest KEEP_LOOSE_CHAPTERS are never offered.
+ */
 export async function proposeBooksForExisting(campaignId: string, provider: Provider | undefined): Promise<{ candidates: ArchiveChapter[]; breaks: string[] }> {
     const chapters = await api.chapters.list(campaignId);
     const books = await api.books.list(campaignId, chapters);
     const candidates = unbookedSealed(chapters, books);
-    return { candidates, breaks: await proposeBookBreaks(provider, candidates) };
+    return { candidates, breaks: await proposeBookBreaks(provider, bindableChapters(chapters, books)) };
 }
 
 /** "Build Books" step 2: bind a book at each confirmed break, oldest first. */

@@ -17,8 +17,15 @@ import { llmCall } from '../../utils/llmCall';
 import { AI_CALL_TIMEOUT_MS } from '../llm/timeouts';
 import { renderPrompt } from '../prompts/promptRegistry';
 
-/** A book closes by itself once this many sealed chapters sit outside any book. */
-export const BOOK_AUTO_CLOSE_CHAPTERS = 10;
+/** Chapters per book: an auto-bound book holds this many, and no book holds more. */
+export const BOOK_AUTO_CLOSE_CHAPTERS = 20;
+
+/**
+ * The newest this-many sealed chapters always stay loose, so the GM keeps their
+ * own summaries. Without it the chapter that triggered a book went straight into
+ * it and the GM saw only the book's summary of the arc that just happened.
+ */
+export const KEEP_LOOSE_CHAPTERS = 10;
 
 /** How many of the newest books render as their full summary in the recap. */
 export const RECAP_SUMMARY_BOOKS = 2;
@@ -52,6 +59,18 @@ export function chaptersInBook(book: ArchiveBook, chapters: ArchiveChapter[]): A
 export function unbookedSealed(chapters: ArchiveChapter[], books: ArchiveBook[]): ArchiveChapter[] {
     const lastEnd = books.reduce((m, b) => Math.max(m, sceneNum(b.sceneRange[1])), 0);
     return chapters.filter(c => c.sealedAt && sceneNum(c.sceneRange[0]) > lastEnd).sort(byStart);
+}
+
+/** Unbooked sealed chapters old enough to bind: all but the newest KEEP_LOOSE_CHAPTERS. */
+export function bindableChapters(chapters: ArchiveChapter[], books: ArchiveBook[]): ArchiveChapter[] {
+    const loose = unbookedSealed(chapters, books);
+    return loose.slice(0, Math.max(0, loose.length - KEEP_LOOSE_CHAPTERS));
+}
+
+/** The chapters an auto-close binds now: the oldest full book's worth, or null if not due. */
+export function chaptersDueForBook(chapters: ArchiveChapter[], books: ArchiveBook[]): ArchiveChapter[] | null {
+    const bindable = bindableChapters(chapters, books);
+    return bindable.length >= BOOK_AUTO_CLOSE_CHAPTERS ? bindable.slice(0, BOOK_AUTO_CLOSE_CHAPTERS) : null;
 }
 
 /**
