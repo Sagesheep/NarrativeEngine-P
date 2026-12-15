@@ -57,3 +57,35 @@ describe('llmCall retry deadline', () => {
         expect(out).toBe('[1]');
     });
 });
+
+describe('llmCall timeout retry', () => {
+    const ask = (opts: Record<string, unknown> = {}) =>
+        llmCall(provider, 'pick', { maxTokens: 60, trackingLabel: 'timeout-retry-test', timeoutMs: 200, ...opts });
+
+    it('asks again after a timeout when the call allows it', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        answers.push({ delayMs: 5000, body: answered }, { delayMs: 10, body: answered });
+        expect(await ask({ timeoutRetries: 1 })).toBe('[1]');
+        expect(sent).toHaveLength(2);
+    });
+
+    it('gives up after the allowed retry', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        answers.push({ delayMs: 5000, body: answered }, { delayMs: 5000, body: answered }, { delayMs: 10, body: answered });
+        await expect(ask({ timeoutRetries: 1 })).rejects.toBeInstanceOf(UtilityTimeoutError);
+        expect(sent).toHaveLength(2);
+    });
+
+    it('does not ask again by default', async () => {
+        answers.push({ delayMs: 5000, body: answered }, { delayMs: 10, body: answered });
+        await expect(ask()).rejects.toBeInstanceOf(UtilityTimeoutError);
+        expect(sent).toHaveLength(1);
+    });
+
+    it('does not ask a third time when the cut-off retry was the one that timed out', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        answers.push({ delayMs: 10, body: cutOff }, { delayMs: 5000, body: answered }, { delayMs: 10, body: answered });
+        await expect(ask({ timeoutRetries: 1, retryTimeoutMs: 200 })).rejects.toBeInstanceOf(UtilityTimeoutError);
+        expect(sent).toHaveLength(2);
+    });
+});

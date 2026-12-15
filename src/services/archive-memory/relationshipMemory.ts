@@ -2,6 +2,7 @@ import { parsePresentHeader, resolvePresentNpcs } from '../npc/presentHeader';
 import type { NPCEntry, PlayerCharacter, RelationshipMemoryFault, RelationshipMemoryImpact, RelationshipMemoryMood, RelationshipMemoryRecord } from '../../types';
 import { RELATIONSHIP_MEMORY_IMPACTS, RELATIONSHIP_MEMORY_MOODS } from '../../types';
 import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
+import { UtilityTimeoutError } from '../../utils/llmCall';
 import { extractJsonRobust } from '../infrastructure/jsonExtract';
 import { renderPrompt } from '../prompts/promptRegistry';
 import { defaultPromptText } from '../prompts/promptCatalog';
@@ -126,7 +127,7 @@ export function normaliseRelationshipMemoryRecords(
     const wholeFault = (message: string): RelationshipMemoryCollections => ({
         npcToMc: [],
         npcToNpc: [],
-        faults: [{ sceneId, message }],
+        faults: [{ sceneId, message, ratingFailed: true }],
     });
     if (!Array.isArray(raw)) return wholeFault('Relationship memory response did not contain a records array.');
 
@@ -213,12 +214,15 @@ export async function rateRelationshipMemory(
         });
         const parsed = extractJsonRobust<{ records?: unknown }>(response.content, { records: [] });
         if (!parsed.parseOk) {
-            return { npcToMc: [], npcToNpc: [], faults: [{ sceneId, message: 'Relationship memory response could not be parsed as JSON.' }] };
+            return { npcToMc: [], npcToNpc: [], faults: [{ sceneId, message: 'Relationship memory response could not be parsed as JSON.', ratingFailed: true }] };
         }
         return normaliseRelationshipMemoryRecords(sceneId, parsed.value.records, participants, earlier);
     } catch (error) {
         console.warn('[RelationshipMemory] Rating failed:', error);
-        return { npcToMc: [], npcToNpc: [], faults: [{ sceneId, message: 'Relationship memory rating failed.' }] };
+        const message = error instanceof UtilityTimeoutError
+            ? 'Relationship memory rating timed out.'
+            : 'Relationship memory rating failed.';
+        return { npcToMc: [], npcToNpc: [], faults: [{ sceneId, message, ratingFailed: true }] };
     }
 }
 

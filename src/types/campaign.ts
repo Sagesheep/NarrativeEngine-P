@@ -155,6 +155,8 @@ export type RelationshipMemoryRecord = {
 export type RelationshipMemoryFault = {
     sceneId: string;
     message: string;
+    /** The whole rating failed, so nothing was recorded and the scene can be rated again. */
+    ratingFailed?: boolean;
 };
 
 export type RelationshipMemoryViewRecord = RelationshipMemoryRecord & {

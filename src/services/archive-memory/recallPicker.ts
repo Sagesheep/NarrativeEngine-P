@@ -14,7 +14,7 @@ import type { ModelRequest, ModelResponse } from '../turn/hostFacade';
 /** How many engine candidates the picker reads (about 1,200 words of definitions). */
 export const PICKER_CANDIDATES = 30;
 export const PICKER_MAX_PICKS = 5;
-/** The turn waits for the picker; past this it goes ahead in the engine's order. */
+/** The turn waits for the picker; past this it is asked once more, then the turn goes ahead in the engine's order. */
 export const PICKER_TIMEOUT_MS = 5000;
 /**
  * The deadline for the picker's second try, counted from when it starts. A model
@@ -84,13 +84,14 @@ export async function runRecallPicker(params: {
     // Thinking off: a short list of numbers. A thinking endpoint left at its own effort
     // can spend the whole budget reasoning and return nothing.
     const retryTimeoutMs = Math.max(PICKER_RETRY_TIMEOUT_MS, timeoutMs);
-    const request = { temperature: 0, priority: 'high' as const, maxTokens: 60, thinkingEffort: 'off' as const, signal: controller.signal, trackingLabel: 'recall-picker', timeoutMs, retryTimeoutMs };
+    const request = { temperature: 0, priority: 'high' as const, maxTokens: 60, thinkingEffort: 'off' as const, signal: controller.signal, trackingLabel: 'recall-picker', timeoutMs, retryTimeoutMs, timeoutRetries: 1 };
 
-    // The model call holds the deadlines: `timeoutMs` for the first try, a fresh
-    // `retryTimeoutMs` for a retry. This timer is only the backstop for a call path
-    // that does not enforce them, so it waits for both; ending at `timeoutMs` cut
-    // every retry off ("signal is aborted without reason").
-    const backstopMs = timeoutMs + retryTimeoutMs;
+    // The model call holds the deadlines: `timeoutMs` for the first try, another
+    // `timeoutMs` if that one got no answer, and a fresh `retryTimeoutMs` if a reply
+    // was cut off. This timer is only the backstop for a call path that does not
+    // enforce them, so it waits for all three; ending at `timeoutMs` cut every retry
+    // off ("signal is aborted without reason").
+    const backstopMs = 2 * timeoutMs + retryTimeoutMs;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<null>((resolve) => {
         timer = setTimeout(() => {

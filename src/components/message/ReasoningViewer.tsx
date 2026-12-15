@@ -1,7 +1,37 @@
+import { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import type { RelationshipMemoryFault, RelationshipMemoryRecord, RelationshipStance } from '../../types';
 import { RelationshipMemoryEditor } from '../character/RelationshipMemoryEditor';
 import { stanceNoCallReason } from './stanceCallReason';
+import { retryRelationshipMemoryRating } from '../../services/turn/tracks/postCommit/relationshipMemoryRating';
+
+function MemoryFaultLine({ fault }: { fault: RelationshipMemoryFault }) {
+    const [busy, setBusy] = useState(false);
+    const retry = async () => {
+        setBusy(true);
+        try {
+            await retryRelationshipMemoryRating(fault.sceneId);
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <div className="text-ember flex flex-wrap items-center gap-2">
+            <span>Fault: {fault.message}</span>
+            {fault.ratingFailed && (
+                <button
+                    type="button"
+                    onClick={() => void retry()}
+                    disabled={busy}
+                    title="Read this scene again and record its relationship memories"
+                    className="px-2 py-0.5 uppercase tracking-wider border border-terminal/40 rounded text-terminal/70 hover:text-terminal hover:border-terminal disabled:opacity-50"
+                >
+                    {busy ? 'Retrying…' : 'Retry'}
+                </button>
+            )}
+        </div>
+    );
+}
 
 /**
  * Reasoning accordion — collapsible "Cognitive Process" block showing the
@@ -23,7 +53,7 @@ export function ReasoningViewer({ thinkingBlock, spinning, relationshipMemories 
                 <div className="border-t border-terminal/10 p-3 text-[10px] text-text-dim/80 space-y-2">
                     <div className="uppercase tracking-widest text-terminal/60">Relationship memory</div>
                     <RelationshipMemoryEditor records={relationshipMemories} allowAdd={false} compact title="Recorded memories" />
-                    {relationshipMemoryFaults.map((fault, index) => <div key={fault.sceneId + index} className="text-ember">Fault: {fault.message}</div>)}
+                    {relationshipMemoryFaults.map((fault, index) => <MemoryFaultLine key={fault.sceneId + index} fault={fault} />)}
                 </div>
             )}
             {relationshipStances.length > 0 && (

@@ -49,6 +49,8 @@ export type ModelRequest = {
     timeoutMs?: number;
     /** Deadline for the retry after a reply cut off by its token budget; missing = a fresh `timeoutMs` (see llmCall). */
     retryTimeoutMs?: number;
+    /** How many times to ask again after the deadline passes; missing = never (see llmCall). */
+    timeoutRetries?: number;
     thinkingEffort?: ThinkingEffort;
 };
 
@@ -541,6 +543,7 @@ export function buildHostFacade(
             trackingLabel: request.trackingLabel,
             timeoutMs: request.timeoutMs,
             retryTimeoutMs: request.retryTimeoutMs,
+            timeoutRetries: request.timeoutRetries,
         });
         return { content };
     };

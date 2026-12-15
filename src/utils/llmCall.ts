@@ -24,28 +24,55 @@ export class UtilityTimeoutError extends Error {
     }
 }
 
+type LlmCallOptions = {
+    signal?: AbortSignal;
+    maxTokens?: number;
+    temperature?: number;
+    priority?: LLMCallPriority;
+    thinkingEffort?: ThinkingEffort;
+    /** If set, registers this call with utilityCallTracker so UI can show countdown + EXTEND. */
+    trackingLabel?: string;
+    /** Soft deadline in ms. On expiry, rejects with UtilityTimeoutError. Caller should fall back. */
+    timeoutMs?: number;
+    /**
+     * The deadline a retry gets, counted from when it starts, after a reply was cut
+     * off by its token budget (a model that reasoned past `maxTokens`). Missing means
+     * a fresh `timeoutMs`. The retry used to get only what the first try left, so
+     * a 5 s call that spent 4 s reasoning was cancelled a second into its retry.
+     */
+    retryTimeoutMs?: number;
+    /**
+     * How many times to ask again, with a fresh `timeoutMs`, after the deadline passes.
+     * Default 0: many calls wait minutes, and asking again doubles that. A call that
+     * already used its cut-off retry is not asked again.
+     */
+    timeoutRetries?: number;
+    onResponse?: (data: unknown) => void;
+};
+
 export async function llmCall(
     provider: EndpointConfig | ProviderConfig,
     prompt: string,
-    opts?: {
-        signal?: AbortSignal;
-        maxTokens?: number;
-        temperature?: number;
-        priority?: LLMCallPriority;
-        thinkingEffort?: ThinkingEffort;
-        /** If set, registers this call with utilityCallTracker so UI can show countdown + EXTEND. */
-        trackingLabel?: string;
-        /** Soft deadline in ms. On expiry, rejects with UtilityTimeoutError. Caller should fall back. */
-        timeoutMs?: number;
-        /**
-         * The deadline a retry gets, counted from when it starts, after a reply was cut
-         * off by its token budget (a model that reasoned past `maxTokens`). Missing means
-         * a fresh `timeoutMs`. The retry used to get only what the first try left, so
-         * a 5 s call that spent 4 s reasoning was cancelled a second into its retry.
-         */
-        retryTimeoutMs?: number;
-        onResponse?: (data: unknown) => void;
+    opts?: LlmCallOptions,
+): Promise<string> {
+    let retriesLeft = opts?.timeoutRetries ?? 0;
+    for (;;) {
+        let cutOffRetried = false;
+        try {
+            return await llmCallOnce(provider, prompt, opts, () => { cutOffRetried = true; });
+        } catch (e) {
+            if (!(e instanceof UtilityTimeoutError) || cutOffRetried || retriesLeft <= 0 || opts?.signal?.aborted) throw e;
+            retriesLeft--;
+            console.warn(`[llmCall] ${e.label}: no answer within ${e.elapsedMs} ms; asking again.`);
+        }
     }
+}
+
+async function llmCallOnce(
+    provider: EndpointConfig | ProviderConfig,
+    prompt: string,
+    opts: LlmCallOptions | undefined,
+    onCutOffRetry: () => void,
 ): Promise<string> {
     // The preset may send this step to another slot's model (Settings > Presets > Step routing).
     provider = routeProvider(opts?.trackingLabel, provider);
@@ -68,7 +95,10 @@ export async function llmCall(
         : ownAbort.signal;
 
     const retryMs = opts.retryTimeoutMs ?? opts.timeoutMs;
-    const inner = runInner(provider, prompt, { ...opts, signal: combinedSignal }, handle, () => handle.resetDeadline(retryMs));
+    const inner = runInner(provider, prompt, { ...opts, signal: combinedSignal }, handle, () => {
+        onCutOffRetry();
+        handle.resetDeadline(retryMs);
+    });
 
     try {
         const result = await Promise.race([

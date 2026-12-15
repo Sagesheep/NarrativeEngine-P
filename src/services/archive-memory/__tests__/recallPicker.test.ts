@@ -51,7 +51,7 @@ describe('runRecallPicker', () => {
     it('gives a retry its own longer deadline', async () => {
         const modelCall = vi.fn().mockResolvedValue({ content: '[1]' });
         await runRecallPicker({ userMessage: 'q', lastReply: '', candidates, modelCall, timeoutMs: 5000 });
-        expect(modelCall.mock.calls[0][0]).toMatchObject({ timeoutMs: 5000, retryTimeoutMs: PICKER_RETRY_TIMEOUT_MS });
+        expect(modelCall.mock.calls[0][0]).toMatchObject({ timeoutMs: 5000, retryTimeoutMs: PICKER_RETRY_TIMEOUT_MS, timeoutRetries: 1 });
     });
 
     it('does not cut off a slow answer before a retry could finish', async () => {
@@ -70,7 +70,7 @@ describe('runRecallPicker', () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {});
         const modelCall = vi.fn(() => new Promise<never>(() => {}));
         const pending = runRecallPicker({ userMessage: 'q', lastReply: '', candidates, modelCall, timeoutMs: 5000 });
-        await vi.advanceTimersByTimeAsync(5000 + PICKER_RETRY_TIMEOUT_MS);
+        await vi.advanceTimersByTimeAsync(2 * 5000 + PICKER_RETRY_TIMEOUT_MS);
         expect(await pending).toBeNull();
         vi.useRealTimers();
     });

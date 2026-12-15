@@ -14,7 +14,7 @@ import {
 } from '../relationshipMemoryStore';
 import { mergeRelationshipMemoryCollections } from '../../services/archive-memory/relationshipMemory';
 import { clearRelationshipStanceCache } from '../../services/npc/relationshipStance';
-import { sceneStillArchived } from '../../services/turn/tracks/postCommit/relationshipMemoryTrack';
+import { sceneStillArchived } from '../../services/turn/tracks/postCommit/relationshipMemoryRating';
 import { findEditedRecordIndex, latestArchivedSceneId } from '../../components/character/relationshipMemoryEditorHelpers';
 import type { RelationshipMemoryRecord } from '../../types';
 
