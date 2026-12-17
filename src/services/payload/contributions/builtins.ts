@@ -264,12 +264,12 @@ export const BUILTIN_FINAL_USER_MODULES: readonly Builtin[] = [
         {
             id: BUILTIN_IDS.directorBrief,
             name: 'Director Brief',
-            description: 'Adds a short brief to the writer’s prompt with corrections for continuity, character knowledge, or fair rulings, plus optional guidance on NPC agency. The separate Director Brief model block drafts it before the story reply and runs by default on Pro and Max. If no brief is added, the Watchdog can still supply a note. An Absolute Command skips the Director for that turn.',
+            description: 'Adds the Director’s one move for this turn to the writer’s prompt: hold, press, turn, pay off or cut (Bold adds complicate), plus a continuity correction when one is needed. The separate Director Brief model block drafts it before the story reply and runs by default on Pro and Max. If no brief is added, the Watchdog can still supply a note. An Absolute Command skips the Director for that turn.',
             details: {
                 "trigger": "Automatic on Pro and Max tiers, before the main writer answers; the result is cached for repeated swipes of the same turn.",
-                "prompt": "WRITER BRIEF\n- [MANDATORY] <directive> (0–2 lines)\n- [SUGGESTION] <directive> (0–3 lines)",
-                "tokenImpact": "A separate utility-AI call has a 180-second timeout and a 4096-token output cap by default (user-adjustable from 400 to 8000), so a reasoning model has room to answer after thinking. Its input NPC summary is capped at 120 tokens and it reads the last 5 timeline events; the line limits above remain the output contract.",
-                "quietWhen": "Lite tier, no provider, timeout, parse failure, or no correction worth making. A successful Brief suppresses the Watchdog nudge."
+                "prompt": "WRITER BRIEF\n- [MANDATORY] <correction> (0–1 line)\n- [MOVE: HOLD | PRESS | TURN | PAY OFF | CUT] <directive> (1 line; Director Brief: Bold adds COMPLICATE)",
+                "tokenImpact": "A separate utility-AI call has a 180-second timeout and a 4096-token output cap by default (user-adjustable from 400 to 8000), so a reasoning model has room to answer after thinking. It reads the last 6 scenes, up to 8 open threads, its own last 5 briefs and an NPC summary capped at 600 tokens; the line limits above remain the output contract.",
+                "quietWhen": "Lite tier, no provider, timeout, parse failure, or a Director that asks to proceed naturally. A Brief suppresses the Watchdog nudge."
             },
             tokenCap: {
                 callLabel: "director-brief",
@@ -277,7 +277,7 @@ export const BUILTIN_FINAL_USER_MODULES: readonly Builtin[] = [
                 min: 400,
                 max: 8000,
             },
-            explain: 'Before each reply, a second AI reads the scene and writes short directions for the writer — what this beat needs, and what to leave alone. It is the difference between a scene that goes somewhere and one that answers you politely.',
+            explain: 'Before each reply, a second AI reads how the last scenes felt and what is still unfinished, then gives the writer one direction — what this beat needs, or what to leave alone. It directs the world, never your character. Turn on Director Brief: Bold to let it bring in new complications too.',
             example: `Direction written for the writer: *"The confession landed. Do not resolve it this turn — let her leave the room."*
 
 **On** — she leaves. It sits with you for three scenes.

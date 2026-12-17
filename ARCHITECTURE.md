@@ -152,7 +152,8 @@ mainApp/
 │   │   │   ├── swipeGeneration.ts # Lazy swipes 2-5 from cached payload
 │   │   │   ├── tagGeneration.ts   # AI tag populate for engine fields
 │   │   │   ├── gatherProgress.ts # useSyncExternalStore stage indicator
-│   │   │   ├── directorBrief.ts   # 448 lines — Director Brief LLM call + per-(campaignId,userMessage) cache
+│   │   │   ├── directorBrief.ts   # 448 lines — Director Brief LLM call + per-turn cache
+│   │   │   ├── directorScene.ts   # what the Director reads: scene rhythm, open threads, past moves
 │   │   │   ├── directorWatchdog.ts # 342 lines — deterministic off-screen NPC dossier
 │   │   │   ├── travelState.ts     # 396 lines — pure travel state machine (depart/advance/arrive/halt/jump)
 │   │   │   ├── travelPress.ts     # One press = one day = one checkpoint message

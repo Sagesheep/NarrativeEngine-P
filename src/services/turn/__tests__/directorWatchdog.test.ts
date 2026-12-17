@@ -163,6 +163,23 @@ describe('directorWatchdog — silent-npc', () => {
         expect(d.signals.find(s => s.kind === 'silent-npc')).toBeUndefined();
     });
 
+    it('does not count the 👥 roster as being mentioned', () => {
+        const msgs = ['The fire crackles.', 'A cold wind blows.', 'Kai sips tea.']
+            .map(text => asstMsg(`📍 Inn | 👥 [**Kai**], [**Ingrid**]\n\n${text}`));
+        const d = buildWatchdogDossier(input(msgs, [npcEntry()]));
+        expect(d.signals.find(s => s.kind === 'silent-npc')).toBeDefined();
+    });
+
+    it('recognises a first name, but not a family name someone else shares', () => {
+        const rin = npcEntry({ id: 'rin', name: 'Rin Holmes' });
+        const grey = npcEntry({ id: 'grey', name: 'Grey Holmes' });
+        const silent = (text: string) => buildWatchdogDossier(
+            input([asstMsg('Quiet.'), asstMsg('Quiet.'), asstMsg(text)], [rin, grey], ['rin']),
+        ).signals.some(s => s.kind === 'silent-npc');
+        expect(silent('Rin looks up.')).toBe(false);
+        expect(silent('Holmes looks up.')).toBe(true);
+    });
+
     it('counts streak from newest backward (newer mention breaks streak)', () => {
         // Newest two messages mention Ingrid → streak 0 → no signal even though
         // older assistant messages lacked her name.
@@ -284,9 +301,9 @@ describe('directorWatchdog — interrupted-goal', () => {
         });
         const msgs = [
             asstMsg('Kai eats a sandwich.'),
-            userMsg('Kai walks to the tavern.'),
+            asstMsg('Kai walks to the tavern.'),
             asstMsg('The fire crackles.'),
-            userMsg('Kai orders an ale.'),
+            asstMsg('Kai orders an ale.'),
             asstMsg('Kai sips quietly.'),
         ];
         const d = buildWatchdogDossier(input(msgs, [ingrid]));
@@ -305,11 +322,19 @@ describe('directorWatchdog — interrupted-goal', () => {
             asstMsg('Kai eats a sandwich.'),
             asstMsg('Ingrid mentions the magistrate briefly.'),
             asstMsg('The fire crackles.'),
-            userMsg('Kai orders an ale.'),
+            asstMsg('Kai orders an ale.'),
             asstMsg('Kai sips quietly.'),
         ];
         const d = buildWatchdogDossier(input(msgs, [ingrid]));
         expect(d.signals.find(s => s.kind === 'interrupted-goal')).toBeUndefined();
+    });
+
+    it('speaks on every fifth GM reply, not every turn', () => {
+        const ingrid = npcEntry({ goalRecords: [activeGoal('Uncover a secret')] });
+        const fired = Array.from({ length: 12 }, (_, i) => i + 1).filter(count =>
+            buildWatchdogDossier(input(Array.from({ length: count }, () => asstMsg('Ingrid waits.')), [ingrid]))
+                .signals.some(s => s.kind === 'interrupted-goal'));
+        expect(fired).toEqual([5, 10]);
     });
 
     it('skips non-active goals (achieved/blocked/retired)', () => {
@@ -322,9 +347,9 @@ describe('directorWatchdog — interrupted-goal', () => {
         });
         const msgs = [
             asstMsg('Nothing relevant.'),
-            userMsg('Nothing relevant.'),
             asstMsg('Nothing relevant.'),
-            userMsg('Nothing relevant.'),
+            asstMsg('Nothing relevant.'),
+            asstMsg('Nothing relevant.'),
             asstMsg('Nothing relevant.'),
         ];
         const d = buildWatchdogDossier(input(msgs, [ingrid]));
@@ -340,9 +365,9 @@ describe('directorWatchdog — interrupted-goal', () => {
         });
         const msgs = [
             asstMsg('Quiet night.'),
-            userMsg('Kai walks.'),
+            asstMsg('Kai walks.'),
             asstMsg('Kai eats.'),
-            userMsg('Kai drinks.'),
+            asstMsg('Kai drinks.'),
             asstMsg('Kai sleeps.'),
         ];
         const d = buildWatchdogDossier(input(msgs, [ingrid]));
@@ -362,9 +387,9 @@ describe('directorWatchdog — interrupted-goal', () => {
         });
         const msgs = [
             asstMsg('Nothing here.'),
-            userMsg('Nothing here.'),
             asstMsg('Nothing here.'),
-            userMsg('Nothing here.'),
+            asstMsg('Nothing here.'),
+            asstMsg('Nothing here.'),
             asstMsg('Nothing here.'),
         ];
         const d = buildWatchdogDossier(input(msgs, [ingrid]));
@@ -406,9 +431,9 @@ describe('directorWatchdog — priority ordering & dossier text', () => {
         const b = npcEntry({ id: 'npc_b', name: 'Aaron', goalRecords: [activeGoal('Beta goal')] });
         const msgs = [
             asstMsg('Nothing relevant here.'),
-            userMsg('Nothing relevant.'),
             asstMsg('Nothing relevant.'),
-            userMsg('Nothing relevant.'),
+            asstMsg('Nothing relevant.'),
+            asstMsg('Nothing relevant.'),
             asstMsg('Nothing relevant.'),
         ];
         const d = buildWatchdogDossier({

@@ -35,6 +35,7 @@ import { extractAndStripSceneStakes } from './sceneStakesTag';
 import { capturePendingTurnSnapshot } from './pendingCommit';
 import { buildWatchdogDossier } from './directorWatchdog';
 import { runDirectorBrief, lastAssistantContent } from './directorBrief';
+import { buildOpenThreads, buildPastMoves, buildStorySoFar, isQuietBrief, npcIdsNamedIn } from './directorScene';
 import { buildTravelFacts } from './travelFacts';
 import type { TurnContext } from './turnContext';
 import type { GatheredContext } from './contextGatherer';
@@ -338,13 +339,30 @@ export async function runDirectorStage(
             : abortController.signal;
         callbacks.onDirectorBriefPhase?.('running');
         try {
+            const context = locationState?.context ?? facade?.data.context ?? state.context;
+            const messages = facade?.data.messages ?? state.messages;
+            const archiveIndex = facade?.data.archiveIndex ?? state.archiveIndex;
+            // The player character never belongs in the NPC list, even when an older
+            // campaign still keeps their row in the ledger.
+            const pc = context.playerCharacter ?? npcLedger.find(npc => npc.isPC);
+            const npcs = npcLedger.filter(npc => !npc.isPC && npc.id !== pc?.id && npc.name !== pc?.name);
+            const onStage = facade?.data.onStageNpcIds ?? state.onStageNpcIds ?? [];
+            // `historyInput` is the player's own text: engine rolls and injected events
+            // name people who are not in the scene.
+            const sceneNpcIds = [...onStage, ...npcIdsNamedIn(ctx.historyInput, npcs, onStage)];
+            const presentNames = npcs.filter(npc => sceneNpcIds.includes(npc.id)).map(npc => npc.name);
             directorBrief = await runDirectorBrief({
                 provider,
                 dossierText: watchdogDossier.dossierText,
-                lastAssistant: lastAssistantContent(facade?.data.messages ?? state.messages),
+                lastAssistant: lastAssistantContent(messages),
                 userMessage: ctx.finalInput,
-                npcLedger,
-                onStageNpcIds: facade?.data.onStageNpcIds ?? state.onStageNpcIds,
+                npcLedger: npcs,
+                onStageNpcIds: sceneNpcIds,
+                storySoFar: buildStorySoFar(archiveIndex, context.lastSceneStakes, context.arcDigest),
+                openThreads: buildOpenThreads(archiveIndex, facade?.data.chapters ?? state.chapters, presentNames, ctx.historyInput),
+                pastMoves: buildPastMoves(messages),
+                playerCharacter: pc?.name,
+                bold: isBlockEnabled('directorBold', settings.aiTier, settings.moduleEnabled),
                 timeline: facade?.data.timeline ?? state.timeline,
                 ...(worldFacts.length > 0 ? { worldFacts } : {}),
                 addenda: renderHelperInjections('director', (facade?.data.context ?? state.context).promptInjections),
@@ -374,7 +392,8 @@ export async function runDirectorStage(
 
     ctx.worldFacts = worldFacts;
     ctx.watchdogNudge = watchdogNudge;
-    ctx.directorBrief = directorBrief ?? undefined;
+    // "Proceed naturally" asks for nothing, so it must not silence the watchdog note.
+    ctx.directorBrief = directorBrief && !isQuietBrief(directorBrief) ? directorBrief : undefined;
 }
 
 // ── Stage 5b: runPromptInterception ──────────────────────────────────────
@@ -825,6 +844,11 @@ export async function runGenerationStage(
                     callbacks.updateLastAssistantMessage({
                         relationshipStances: ctx.gathered.relationshipStances,
                     });
+                }
+                // The Director reads its own last briefs back (`buildPastMoves`) so it can
+                // vary its moves. Like the stances above, this never enters a payload.
+                if (ctx.directorBrief) {
+                    callbacks.updateLastAssistantMessage({ directorBrief: ctx.directorBrief });
                 }
                 // Only store reasoning_content when this is the FIRST (and only) response for this
                 // assistant message — i.e. not a post-tool-call continuation. If accumulatedContent

@@ -54,17 +54,40 @@ const PC_RELATION_ENGAGED_MIN = 1;
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
-/** Lowercased name + alias patterns for an NPC (matches npcPressureTracker.ts convention). */
-function namePatterns(npc: NPCEntry): string[] {
-    const aliases = (npc.aliases || '')
-        .split(',')
-        .map(a => a.trim().toLowerCase())
-        .filter(Boolean);
-    return [npc.name.toLowerCase(), ...aliases];
+/** Words of a name that do not identify one person. */
+const NAME_NOISE = new Set([
+    'the', 'old', 'young', 'big', 'little', 'lady', 'lord', 'ser', 'sir', 'dame', 'king', 'queen', 'prince', 'princess',
+    'captain', 'general', 'commander', 'sergeant', 'constable', 'inspector', 'master', 'mistress', 'mother', 'father',
+    'brother', 'sister', 'doctor', 'professor', 'miss', 'mrs', 'guard', 'scout', 'kaiser', 'high', 'deep',
+]);
+
+const trimName = (s: string): string => s.trim().toLowerCase().replace(/^["'“”‘’(]+|["'“”‘’).]+$/g, '');
+
+/**
+ * Lowercased names an NPC may be called by: full name, aliases, and the first and
+ * last word of the name, since prose says "Yosuke", not "Yosuke Hanamura". A word
+ * someone else in `others` also carries ("Holmes") is left out.
+ */
+export function namePatterns(
+    npc: Pick<NPCEntry, 'name'> & Partial<Pick<NPCEntry, 'aliases'>>,
+    others: readonly Pick<NPCEntry, 'name'>[] = [],
+): string[] {
+    const name = trimName(npc.name);
+    const aliases = (npc.aliases || '').split(',').map(trimName).filter(Boolean);
+    const words = name.split(/\s+/);
+    const parts = words.length < 2 ? [] : [words[0], words[words.length - 1]].map(trimName).filter(word =>
+        word.length >= 3 && !NAME_NOISE.has(word)
+        && !others.some(other => other.name !== npc.name && other.name.toLowerCase().split(/\s+/).includes(word)));
+    return [...new Set([name, ...aliases, ...parts])].filter(Boolean);
+}
+
+/** A GM reply without its `👥` roster: being listed there is not acting in the scene. */
+function withoutRoster(content: string): string {
+    return content.replace(/👥[^|\n]*/gu, '');
 }
 
 /** Word-boundary, case-insensitive test for any of the patterns in `text`. */
-function mentionsAny(text: string, patterns: string[]): boolean {
+export function mentionsAny(text: string, patterns: string[]): boolean {
     if (patterns.length === 0) return false;
     const lower = text.toLowerCase();
     return patterns.some(p => {
@@ -80,7 +103,9 @@ function escapeRegex(s: string): string {
 
 /** Assistant messages, oldest-first preserved (we filter then keep order). */
 function assistantMessages(messages: ChatMessage[]): ChatMessage[] {
-    return messages.filter(m => m.role === 'assistant' && m.content);
+    return messages
+        .filter(m => m.role === 'assistant' && m.content)
+        .map(m => ({ ...m, content: withoutRoster(m.content) }));
 }
 
 /** Last N assistant messages, OLDEST-FIRST (so index 0 is the oldest in the window). */
@@ -149,6 +174,7 @@ function goalKeywords(text: string): string[] {
 function buildSilentNpcSignals(
     messages: ChatMessage[],
     onStageNpcs: NPCEntry[],
+    people: readonly NPCEntry[],
 ): WatchdogSignal[] {
     const asst = assistantMessages(messages);
     if (asst.length === 0 || onStageNpcs.length === 0) return [];
@@ -156,7 +182,7 @@ function buildSilentNpcSignals(
     const windowNewestFirst = asst.slice(-SILENT_WINDOW).reverse();
     const signals: WatchdogSignal[] = [];
     for (const npc of onStageNpcs) {
-        const patterns = namePatterns(npc);
+        const patterns = namePatterns(npc, people);
         if (patterns.length === 0) continue;
         // Count consecutive assistant messages (newest-first) without a mention.
         let streak = 0;
@@ -201,6 +227,7 @@ function buildOneDirectionalSignals(
     messages: ChatMessage[],
     onStageNpcs: NPCEntry[],
     pcPatterns: string[],
+    people: readonly NPCEntry[],
 ): WatchdogSignal[] {
     const window = lastAssistantWindow(messages, ONE_DIR_WINDOW);
     if (window.length === 0 || onStageNpcs.length === 0) return [];
@@ -208,7 +235,7 @@ function buildOneDirectionalSignals(
     for (const npc of onStageNpcs) {
         const pcRel = resolvePcRelation(npc);
         if (pcRel < PC_RELATION_ENGAGED_MIN) continue;
-        const npcPatterns = namePatterns(npc);
+        const npcPatterns = namePatterns(npc, people);
         if (npcPatterns.length === 0) continue;
         const initiated = window.some(m => npcInitiates(m, npcPatterns, pcPatterns));
         if (!initiated) {
@@ -233,6 +260,10 @@ function resolvePcRelation(npc: NPCEntry): number {
  * (the type's in-progress status — GoalState has no literal 'in-progress') and
  * whose text keywords don't appear in the last INTERRUPTED_WINDOW messages →
  * signal (priority 1).
+ *
+ * Goals are often generic pool draws ("uncover a secret") whose words never turn up
+ * in prose, so the check failed, and nagged, every turn. It now speaks only on every
+ * INTERRUPTED_WINDOW-th GM reply, and never before a full window of messages exists.
  */
 function buildInterruptedGoalSignals(
     messages: ChatMessage[],
@@ -240,7 +271,8 @@ function buildInterruptedGoalSignals(
 ): WatchdogSignal[] {
     if (onStageNpcs.length === 0) return [];
     const recentTexts = lastMessageTexts(messages, INTERRUPTED_WINDOW);
-    if (recentTexts.length === 0) return [];
+    if (recentTexts.length < INTERRUPTED_WINDOW) return [];
+    if (assistantMessages(messages).length % INTERRUPTED_WINDOW !== 0) return [];
     const recentBlob = recentTexts.join('\n').toLowerCase();
     const signals: WatchdogSignal[] = [];
     for (const npc of onStageNpcs) {
@@ -283,13 +315,14 @@ function buildInterruptedGoalSignals(
 export function buildWatchdogDossier(input: WatchdogInput): WatchdogDossier {
     const { messages, npcLedger, onStageNpcIds, playerCharacter } = input;
     const onStageSet = new Set(onStageNpcIds);
-    const onStageNpcs = npcLedger.filter(n => onStageSet.has(n.id) && !n.archived);
     const pcEntry = playerCharacter ?? npcLedger.find(n => n.isPC) ?? null;
-    const pcPatterns = pcEntry ? namePatterns(pcEntry) : [];
+    const onStageNpcs = npcLedger.filter(n => onStageSet.has(n.id) && !n.archived && !n.isPC && n.id !== pcEntry?.id);
+    const people = pcEntry ? [...npcLedger, pcEntry] : npcLedger;
+    const pcPatterns = pcEntry ? namePatterns(pcEntry, people) : [];
 
     const signals: WatchdogSignal[] = [
-        ...buildSilentNpcSignals(messages, onStageNpcs),
-        ...buildOneDirectionalSignals(messages, onStageNpcs, pcPatterns),
+        ...buildSilentNpcSignals(messages, onStageNpcs, people),
+        ...buildOneDirectionalSignals(messages, onStageNpcs, pcPatterns, people),
         ...buildInterruptedGoalSignals(messages, onStageNpcs),
     ];
 

@@ -70,6 +70,8 @@ export type ChatMessage = {
     attachments?: SceneImageAttachment[];
     /** WO-3 — computed for the Cognitive Process panel only; never assembled into a payload. */
     relationshipStances?: RelationshipStance[];
+    /** The Writer Brief this reply was written under. Read back by the Director to vary its moves. */
+    directorBrief?: string;
     combatBeat?: { sessionId: string; fromSeq: number; toSeq: number; block?: string; directive?: string; failed?: boolean };
     combatParley?: { sessionId: string; attemptId: string; part: 'line' | 'reply' };
     /** The scene notebook as it was before this GM turn edited it. Set only on GM

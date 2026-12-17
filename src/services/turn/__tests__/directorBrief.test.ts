@@ -30,6 +30,7 @@ import {
     type DirectorBriefInput,
 } from '../directorBrief';
 import { tierAllows } from '../aiTier';
+import { setPromptOverrideSource } from '../../prompts/promptRegistry';
 import type { EndpointConfig, NPCEntry, TimelineEvent, ChatMessage, Goal } from '../../../types';
 
 const mockLlmCall = vi.mocked(llmCall);
@@ -169,17 +170,16 @@ describe('runDirectorBrief', () => {
             }));
             const prompt = mockLlmCall.mock.calls[0][1] as string;
             // FABLE-AUTHORED template markers (verbatim)
-            expect(prompt).toContain('You are the Continuity Director of an ongoing role-played campaign.');
-            expect(prompt).toContain('<watchdog_dossier>');
-            expect(prompt).toContain('</watchdog_dossier>');
+            expect(prompt).toContain('You are the Director of an ongoing role-played campaign.');
+            expect(prompt).toContain('<watchdog_notes>');
+            expect(prompt).toContain('</watchdog_notes>');
             expect(prompt).toContain('<previous_gm_turn>');
             expect(prompt).toContain('</previous_gm_turn>');
             expect(prompt).toContain('<player_input>');
             expect(prompt).toContain('</player_input>');
             expect(prompt).toContain('<active_npcs>');
             expect(prompt).toContain('</active_npcs>');
-            expect(prompt).toContain('<recent_events>');
-            expect(prompt).toContain('</recent_events>');
+            expect(prompt).not.toMatch(/\{\{\w+\}\}/);
             expect(prompt).toContain('OUTPUT exactly this, nothing else:');
             expect(prompt).toContain('WRITER BRIEF');
             // Slot fills
@@ -187,7 +187,6 @@ describe('runDirectorBrief', () => {
             expect(prompt).toContain('LAST_GM');
             expect(prompt).toContain('USER_MSG');
             expect(prompt).toContain('Ingrid');
-            expect(prompt).toContain('SUMMARY');
         });
 
         it('uses auxiliary provider when one resolves; falls back to story provider', async () => {
@@ -277,6 +276,22 @@ describe('runDirectorBrief', () => {
             await runDirectorBrief(baseInput({ userMessage: 'first' }));
             await runDirectorBrief(baseInput({ userMessage: 'second' }));
             expect(mockLlmCall).toHaveBeenCalledTimes(2);
+        });
+
+        it('re-calls the LLM when the same message answers a different GM turn', async () => {
+            mockLlmCall.mockResolvedValue(VALID_BRIEF);
+            await runDirectorBrief(baseInput({ userMessage: 'Continue.', lastAssistant: 'Turn A' }));
+            await runDirectorBrief(baseInput({ userMessage: 'Continue.', lastAssistant: 'Turn B' }));
+            expect(mockLlmCall).toHaveBeenCalledTimes(2);
+        });
+
+        it('re-calls the LLM when Bold is switched', async () => {
+            mockLlmCall.mockResolvedValue(VALID_BRIEF);
+            await runDirectorBrief(baseInput());
+            await runDirectorBrief(baseInput({ bold: true }));
+            expect(mockLlmCall).toHaveBeenCalledTimes(2);
+            expect(mockLlmCall.mock.calls[0][1]).toContain('STRENGTH: LIGHT.');
+            expect(mockLlmCall.mock.calls[1][1]).toContain('STRENGTH: BOLD.');
         });
 
         it('re-calls the LLM when campaignId changes', async () => {
@@ -573,6 +588,18 @@ describe('buildNpcSummary', () => {
         expect(summary).toContain('goal: Find the mole');
     });
 
+    it('lists only the scene when someone is in it, and never the player character', () => {
+        const summary = buildNpcSummary([
+            npcEntry({ id: 'far', name: 'Cao Cao' }),
+            npcEntry({ id: 'pc', name: 'Kai', isPC: true }),
+            npcEntry({ wants: { short: [], medium: ['gain a mentor'], long: 'See her brother freed' } }),
+        ], ['npc_ingrid', 'pc']);
+        expect(summary).toContain('wants: See her brother freed');
+        expect(summary).not.toContain('Cao Cao');
+        expect(summary).not.toContain('Kai');
+        expect(buildNpcSummary([npcEntry({ name: 'Cao Cao' })], [])).toBe('(nobody besides the player character)');
+    });
+
     it('omits the relation band when pcRelation is missing', () => {
         const ingrid = npcEntry({ pcRelation: undefined });
         const summary = buildNpcSummary([ingrid], ['npc_ingrid']);
@@ -669,11 +696,11 @@ describe('renderDirectorPrompt', () => {
             recentEvents: 'EVENTS',
             worldFacts: ['WORLD_FACT'],
         });
-        expect(prompt).toContain('<watchdog_dossier>\nDOSSIER\n</watchdog_dossier>');
+        expect(prompt).toContain('<watchdog_notes>\nDOSSIER\n</watchdog_notes>');
         expect(prompt).toContain('<previous_gm_turn>\nLAST_GM\n</previous_gm_turn>');
         expect(prompt).toContain('<player_input>\nUSER_MSG\n</player_input>');
         expect(prompt).toContain('<active_npcs>\nNPC_SUMMARY\n</active_npcs>');
-        expect(prompt).toContain('<recent_events>\nEVENTS\n</recent_events>');
+
         expect(prompt).toContain('<world_facts>\nWORLD_FACT\n</world_facts>');
     });
 
@@ -685,19 +712,41 @@ describe('renderDirectorPrompt', () => {
         expect(prompt).not.toContain('{worldFacts}');
     });
 
-    it('contains the continuity-first consideration steps and output contract', () => {
+    it('directs flow without steering the player character', () => {
         const prompt = renderDirectorPrompt({
             dossierText: '', lastAssistant: '', userMessage: '', npcSummary: '', recentEvents: '',
         });
-        expect(prompt).toContain('1. World-law and continuity');
-        expect(prompt).toContain('2. Fair adjudication');
-        expect(prompt).toContain('3. Watchdog triage');
-        expect(prompt).toContain('4. Restraint');
-        expect(prompt).toContain('Do not turn a clever, lawful, or tactically sound player action into a moral failing');
-        expect(prompt).toContain('do not schedule disagreement, decentering, callbacks, staleness changes, twists, or emotional escalation');
-        // Output contract.
-        expect(prompt).toContain('Each directive is one imperative line naming specific characters.');
-        expect(prompt).toContain('If nothing is needed, output "WRITER BRIEF" followed by "- [SUGGESTION] Proceed naturally."');
+        for (const move of ['HOLD', 'PRESS', 'TURN', 'PAY OFF', 'CUT']) expect(prompt).toContain(`- ${move}:`);
+        expect(prompt).toContain("The player's character belongs to the player.");
+        expect(prompt).toContain('STRENGTH: LIGHT.');
+        expect(prompt).not.toContain('STRENGTH: BOLD.');
+        expect(prompt).not.toContain('COMPLICATE');
+        expect(prompt).toContain('- [MOVE: HOLD | PRESS | TURN | PAY OFF | CUT] <directive>');
+        expect(prompt).toContain('output "WRITER BRIEF" followed by "- [SUGGESTION] Proceed naturally."');
+    });
+
+    it('offers COMPLICATE only under Bold', () => {
+        const prompt = renderDirectorPrompt({
+            dossierText: '', lastAssistant: '', userMessage: '', npcSummary: '', recentEvents: '', bold: true,
+        });
+        expect(prompt).toContain('- COMPLICATE: bring in something new');
+        expect(prompt).toContain('- [MOVE: HOLD | PRESS | TURN | PAY OFF | CUT | COMPLICATE] <directive>');
+        expect(prompt).not.toContain('STRENGTH: LIGHT.');
+        expect(prompt).not.toContain('{{');
+    });
+
+    it('still fills a campaign prompt edited before the Director changed role, and adds only Bold to it', () => {
+        setPromptOverrideSource(() => ({
+            'turn.director': { text: 'Mine {{recentEvents}}\n\nOUTPUT exactly this, nothing else:\nWRITER BRIEF', baseHash: '' },
+        }));
+        try {
+            const slots = { dossierText: '', lastAssistant: '', userMessage: '', npcSummary: '', recentEvents: 'EVENTS' };
+            expect(renderDirectorPrompt(slots)).toBe('Mine EVENTS\n\nOUTPUT exactly this, nothing else:\nWRITER BRIEF');
+            expect(renderDirectorPrompt({ ...slots, bold: true }))
+                .toMatch(/^Mine EVENTS\n\nSTRENGTH: BOLD\.[\s\S]+\[MOVE: COMPLICATE\]\.\n\nOUTPUT exactly/);
+        } finally {
+            setPromptOverrideSource(() => undefined);
+        }
     });
 });
 

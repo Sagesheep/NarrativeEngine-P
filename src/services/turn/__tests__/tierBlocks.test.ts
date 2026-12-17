@@ -12,7 +12,7 @@ import { listTierBlocks, MATRIX, modTierBlocks, type TierFeature } from '../aiTi
  * are `trigger: 'unwired'`: present-but-inert, shown to the user as "no call
  * site exists yet" so a reader does not hunt for a control that is not there.
  *
- * Phase 8.3 — `enemyDiscovery` is gone from the union (27 built-ins then; `recommenderThinking` made it 28, `directorThinking` 29). The
+ * Phase 8.3 — `enemyDiscovery` is gone from the union (27 built-ins then; `recommenderThinking` made it 28, `directorThinking` 29, `directorBold` 30). The
  * enemies mod (8.5) declares its own `mod.enemies.enemyDiscovery` tier entry
  * through the 7.3 registry; `listTierBlocks` returns it alongside the built-ins
  * once the mod is enabled.
@@ -26,7 +26,7 @@ const TIER_FEATURE_IDS: TierFeature[] = [
     'sceneStakesClassify',
     'heartbeatTick', 'timeskipRun',
     'arcTick', 'arcSpawn',
-    'directorBrief', 'directorThinking',
+    'directorBrief', 'directorThinking', 'directorBold',
     'lodDynamicElevation',
     'lodSlottedRag',
 ];
@@ -34,13 +34,13 @@ const TIER_FEATURE_IDS: TierFeature[] = [
 describe('WORKORDER-P5-01 — listTierBlocks declaration table', () => {
     beforeEach(() => {
         // Phase 7.3 — ensure no mod-declared tier entries leak in from other
-        // test files. The declaration table tests expect exactly 29 built-ins.
+        // test files. The declaration table tests expect exactly 30 built-ins.
         modTierBlocks.clear();
     });
 
     const blocks = listTierBlocks();
 
-    it('returns one entry per TierFeature id (29 in, 29 out)', () => {
+    it('returns one entry per TierFeature id (30 in, 30 out)', () => {
         expect(blocks).toHaveLength(TIER_FEATURE_IDS.length);
         const blockIds = blocks.map(b => b.id);
         for (const id of TIER_FEATURE_IDS) {

@@ -10,7 +10,7 @@ export type TierFeature =
   | 'sceneStakesClassify'
   | 'heartbeatTick' | 'timeskipRun'
   | 'arcTick' | 'arcSpawn'
-  | 'directorBrief' | 'directorThinking'
+  | 'directorBrief' | 'directorThinking' | 'directorBold'
   | 'lodDynamicElevation'
   | 'lodSlottedRag';
 
@@ -49,7 +49,7 @@ export const MATRIX: Record<AiTier, Record<TierFeature, boolean>> = {
         sceneStakesClassify: false,
         heartbeatTick: false, timeskipRun: false,
         arcTick: false, arcSpawn: false,
-        directorBrief: false, directorThinking: false,
+        directorBrief: false, directorThinking: false, directorBold: false,
         lodDynamicElevation: false,
         lodSlottedRag: false,
     },
@@ -61,7 +61,7 @@ export const MATRIX: Record<AiTier, Record<TierFeature, boolean>> = {
         sceneStakesClassify: true,
         heartbeatTick: true, timeskipRun: true,
         arcTick: true, arcSpawn: true,
-        directorBrief: true, directorThinking: false,
+        directorBrief: true, directorThinking: false, directorBold: false,
         lodDynamicElevation: true,
         lodSlottedRag: false,
     },
@@ -73,7 +73,7 @@ export const MATRIX: Record<AiTier, Record<TierFeature, boolean>> = {
         sceneStakesClassify: true,
         heartbeatTick: true, timeskipRun: true,
         arcTick: true, arcSpawn: true,
-        directorBrief: true, directorThinking: false,
+        directorBrief: true, directorThinking: false, directorBold: false,
         lodDynamicElevation: true,
         lodSlottedRag: true,
     },
@@ -177,8 +177,9 @@ const TIER_BLOCKS: readonly TierBlock[] = [
     { id: 'timeskipRun', name: 'Timeskip Narration', description: 'Simulates off-screen NPC life and narrates the return when the player skips weeks at once.', toggleable: true, trigger: 'automatic', defaultEnabled: true, callsModel: true },
     { id: 'arcTick', name: 'Arc Engine Tick', description: 'Rolls tempo per active arc, advances the ladder, and folds the surface line into the next GM call.', toggleable: true, trigger: 'automatic', defaultEnabled: true, callsModel: false },
     { id: 'arcSpawn', name: 'Arc Injector Spawn', description: 'Fires a new systemic-conflict arc from the Arc Injector button. The press is the gate; the tier matrix value is never read.', toggleable: false, trigger: 'manual', defaultEnabled: true, callsModel: true },
-    { id: 'directorBrief', name: 'Director Brief', description: 'Asks a utility model for scene directives that steer the next GM reply.', toggleable: true, trigger: 'automatic', defaultEnabled: true, callsModel: true },
+    { id: 'directorBrief', name: 'Director Brief', description: 'Manages the flow of the story. Before each GM reply it reads how the last scenes felt and which threads are open, then gives the story AI one move: hold, press, turn, pay off or cut. It uses only what is already in the story and never steers your character.', toggleable: true, trigger: 'automatic', defaultEnabled: true, callsModel: true },
     { id: 'directorThinking', name: 'Director Brief: Thinking', description: 'Lets the Director reason before it writes its brief. Off by default: measured on DS v4 Flash over nine probe turns, thinking made each brief take ~10 s (up to 26 s) instead of ~2 s and caught no more continuity or knowledge slips.', toggleable: true, trigger: 'automatic', defaultEnabled: false, callsModel: true },
+    { id: 'directorBold', name: 'Director Brief: Bold', description: 'Lets the Director also bring in a new complication, such as an arrival, a discovery or a reversal, when recent scenes have gone flat. Off: it only paces what is already in the story. Needs Director Brief on.', toggleable: true, trigger: 'automatic', defaultEnabled: false, callsModel: false },
     { id: 'lodDynamicElevation', name: 'Dynamic Scene Elevation', description: 'Puts the closest-matching older (synopsis-tier) scenes back in full for this turn, below the cache boundary. There is no relevance cutoff: it always takes the top matches.', toggleable: true, trigger: 'automatic', defaultEnabled: true, callsModel: false },
     { id: 'lodSlottedRag', name: 'Slotted RAG Snippets', description: 'Injects one-line snippets from synopsis-tier scenes that had search hits but were not elevated.', toggleable: true, trigger: 'automatic', defaultEnabled: false, callsModel: false },
 ];

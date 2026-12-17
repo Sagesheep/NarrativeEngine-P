@@ -19,7 +19,7 @@ Story AI cards are applied at the streaming request boundary for story generatio
 
 A card sent to **Director Brief** or **Context Recommender** steers that helper instead of the story AI:
 
-- **Director Brief** — the Continuity Director audits the last GM turn and writes a short Writer Brief (Pro and Max tiers). Use a card to tell it what to watch, e.g. "Treat faction loyalty as hard continuity."
+- **Director Brief** — the Director reads the rhythm of the last scenes and the open threads, then gives the story AI one move for the next turn (Pro and Max tiers). Use a card to tell it what you want from the pacing, e.g. "Slow burn: hold romantic scenes longer than you think you should."
 - **Context Recommender** — picks which NPCs, lore, items and character details are loaded for the turn. Use a card to tell it what to prefer, e.g. "Consider faction lore whenever a noble house is named."
 
 A helper prompt is one block of text, not a conversation, so role, depth, prefill and triggers do not apply: every enabled, non-empty card is sent each time that helper runs, in card order. The text goes after the helper's evidence and before its answer format, labelled with the card's name. The format always comes last, so a card can change what the helper pays attention to but not the shape of its reply. Editing or toggling a Director card makes the next turn draft a fresh brief instead of reusing a cached one.

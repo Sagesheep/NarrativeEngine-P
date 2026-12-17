@@ -1,11 +1,16 @@
-// Director Brief (WO-04) — one blocking LLM call on pro/max that audits the last
-// turn and issues a short Writer Brief to the GM for the next turn.
+// Director Brief (WO-04) — one blocking LLM call on pro/max that manages the flow of
+// the story: it reads the rhythm of the last scenes and the open threads
+// (`directorScene.ts`) and hands the GM one move for the next turn, plus at most one
+// continuity correction. Light by default; the `directorBold` block lets it bring in
+// new complications. Until 2026-12 it was a continuity auditor only.
 //
 // Graceful on timeout/cancel/parse-failure/any error: returns null and the turn
 // continues without a Brief (the watchdog nudge still fires per WO-03 §3, since
 // `buildPayload` only suppresses the nudge when a Brief string is actually passed).
 //
-// Computed once per user input: a module-level cache keyed `(campaignId, userMessage)`.
+// Computed once per user input: a module-level cache keyed
+// `(campaignId, userMessage, lastAssistant, addenda, bold)`. The last GM reply is part
+// of the key because the same message sent twice ("Continue.") is a different turn.
 // A swipe/regenerate with the same user input reuses the cached Brief. The cache is
 // cleared on campaign switch (invariant 7). Per WO-04 §4: even if verification shows
 // swipes reuse `cachedPayload` and never re-enter this path, we keep the cache anyway
@@ -35,9 +40,11 @@ import { fillTemplate, getPromptTemplate } from '../prompts/promptRegistry';
 const DIRECTOR_BRIEF_TIMEOUT_MS = 180_000;
 const TRACKING_LABEL = 'director-brief';
 
-// npcSummary token cap (spec §6: ~120 tokens). countTokens is the codebase's
-// js-tiktoken counter — used here only for the cap, not for the prompt budget.
-const NPC_SUMMARY_TOKEN_CAP = 120;
+// npcSummary token cap. countTokens is the codebase's js-tiktoken counter — used
+// here only for the cap, not for the prompt budget. It was 120: replayed over a
+// 578-scene campaign, that left out every NPC present on 154 of 522 turns.
+const NPC_SUMMARY_TOKEN_CAP = 600;
+const NPC_FIELD_MAX_CHARS = 160;
 const RECENT_EVENTS_COUNT = 5;
 
 // ── Once-per-input cache ────────────────────────────────────────────────────
@@ -55,6 +62,8 @@ const RECENT_EVENTS_COUNT = 5;
 interface CacheEntry {
     campaignId: string;
     userMessage: string;
+    lastAssistant: string;
+    bold: boolean;
     /** The addenda the cached brief was written under (`''` when none). */
     addenda?: string;
     brief: string | null;
@@ -76,10 +85,11 @@ export function peekDirectorBriefCache(): CacheEntry | null {
 // ── NPC summary + recent events (spec §6) ───────────────────────────────────
 
 /**
- * Build a compact NPC summary (name, role/relation one-liner, current goal) from
- * the ledger, capped at ~120 tokens. On-stage NPCs are surfaced first (the
- * Director's triage is most relevant for NPCs the player will see this turn);
- * the rest of the ledger fills the remaining budget.
+ * Build a compact NPC summary (name, role/relation one-liner, what they want) from
+ * the ledger, capped at NPC_SUMMARY_TOKEN_CAP. Given scene NPCs, only those are
+ * listed: the Director must not be tempted to bring in whoever is first in the
+ * ledger. With no scene list at all, the ledger order fills the budget. Never the
+ * player character.
  *
  * The "role/relation one-liner" is assembled from the existing NPCEntry text
  * fields (`disposition`, `faction`, `storyRelevance`) plus the pcRelation band.
@@ -93,9 +103,10 @@ export function buildNpcSummary(
 ): string {
     if (npcLedger.length === 0) return '(no NPCs in ledger)';
     const onStageSet = new Set(onStageNpcIds ?? []);
-    const onStage = npcLedger.filter(n => onStageSet.has(n.id) && !n.archived);
-    const offStage = npcLedger.filter(n => !onStageSet.has(n.id) && !n.archived);
-    const ordered = [...onStage, ...offStage];
+    const onStage = npcLedger.filter(n => onStageSet.has(n.id) && !n.archived && !n.isPC);
+    const offStage = npcLedger.filter(n => !onStageSet.has(n.id) && !n.archived && !n.isPC);
+    if (onStageNpcIds && onStage.length === 0) return '(nobody besides the player character)';
+    const ordered = onStage.length > 0 ? onStage : offStage;
 
     const lines: string[] = [];
     let used = 0;
@@ -115,13 +126,19 @@ export function buildNpcSummary(
 /** Format one NPC as a single compact line for the Director prompt. */
 function formatNpcLine(npc: NPCEntry): string {
     const parts: string[] = [npc.name];
-    if (npc.faction) parts.push(`faction: ${npc.faction}`);
-    if (npc.storyRelevance) parts.push(npc.storyRelevance);
+    if (npc.faction) parts.push(`faction: ${clip(npc.faction)}`);
+    if (npc.storyRelevance) parts.push(clip(npc.storyRelevance));
     const rel = resolvePcRelationBand(npc);
     if (rel) parts.push(`PC relation: ${rel}`);
     const goal = pickActiveGoalText(npc);
-    if (goal) parts.push(`goal: ${goal}`);
+    if (goal) parts.push(`goal: ${clip(goal)}`);
+    const want = [npc.wants?.long, npc.wants?.medium?.[0]].find(w => typeof w === 'string' && w.trim());
+    if (want && want !== goal) parts.push(`wants: ${clip(want)}`);
     return `- ${parts.join('; ')}`;
+}
+
+function clip(text: string): string {
+    return text.length <= NPC_FIELD_MAX_CHARS ? text : `${text.slice(0, NPC_FIELD_MAX_CHARS - 1).trimEnd()}…`;
 }
 
 /** Map pcRelation (-3..+3) to a one-word band for the Director. */
@@ -149,8 +166,9 @@ function pickActiveGoalText(npc: NPCEntry): string | null {
 
 /**
  * Build a compact "recent events" block from the last ~5 timeline events.
- * The Director uses these for friction/callbacks and twist-check (steps 4 & 6
- * of the prompt). Returns `'(no recent timeline events)'` when the timeline is
+ * The built-in prompt no longer uses this (the timeline can be hundreds of scenes
+ * old; `buildStorySoFar` replaced it), but a campaign's own Director text may still
+ * hold the `{{recentEvents}}` slot. Returns `'(no recent timeline events)'` when the timeline is
  * empty — the Director prompt still runs, just with an empty events slot.
  */
 export function buildRecentEvents(
@@ -164,7 +182,7 @@ export function buildRecentEvents(
         .join('\n');
 }
 
-// ── Prompt assembly (FABLE-AUTHORED, verbatim) ──────────────────────────────
+// ── Prompt assembly ─────────────────────────────────────────────────────────
 // 2026-10-07: the dice and player-claim sentences, and the end of the [MANDATORY]
 // rule, were added after the thinking-off check (director-check.mjs). Without
 // thinking, the Director turned rolls into required outcomes and once confirmed a
@@ -178,7 +196,11 @@ export function buildRecentEvents(
 /** Where prompt addenda are spliced in: immediately before the output format. */
 const DIRECTOR_OUTPUT_MARKER = 'OUTPUT exactly this, nothing else:';
 
-/** Render the verbatim Director prompt with the slot values inlined. */
+/** Moves offered in the output format. COMPLICATE is defined by the Bold rule, so only Bold lists it. */
+const LIGHT_MOVES = 'HOLD | PRESS | TURN | PAY OFF | CUT';
+const BOLD_MOVES = `${LIGHT_MOVES} | COMPLICATE`;
+
+/** Render the Director prompt in force with the slot values inlined. */
 export function renderDirectorPrompt(input: {
     dossierText: string;
     lastAssistant: string;
@@ -186,6 +208,12 @@ export function renderDirectorPrompt(input: {
     npcSummary: string;
     recentEvents: string;
     worldFacts?: string[];
+    storySoFar?: string;
+    openThreads?: string;
+    pastMoves?: string;
+    playerCharacter?: string;
+    /** The `directorBold` block: may bring in new complications. Default light. */
+    bold?: boolean;
     /** Rendered helper-injection cards (`renderHelperInjections('director', …)`). Empty = none. */
     addenda?: string;
 }): string {
@@ -194,19 +222,33 @@ export function renderDirectorPrompt(input: {
     // the format keeps the last word. A function replacer keeps `$` literal.
     // The template is the campaign's own text when it overrides this prompt
     // (Prompt Modification); one without the marker gets the addenda at the end.
-    const base = getPromptTemplate('turn.director');
+    const own = getPromptTemplate('turn.director');
+    const strength = getPromptTemplate(input.bold ? 'turn.director-bold' : 'turn.director-light');
+    // A campaign's older edited prompt has no strength slot. Bold is an explicit
+    // choice, so it is added anyway; light leaves that text as its author wrote it.
+    const base = !input.bold || own.includes('{{strength}}')
+        ? own
+        : own.includes(DIRECTOR_OUTPUT_MARKER)
+            ? own.replace(DIRECTOR_OUTPUT_MARKER, () => `{{strength}}\n\n${DIRECTOR_OUTPUT_MARKER}`)
+            : `${own}\n\n{{strength}}`;
     const template = !input.addenda
         ? base
         : base.includes(DIRECTOR_OUTPUT_MARKER)
             ? base.replace(DIRECTOR_OUTPUT_MARKER, () => `${input.addenda}\n\n${DIRECTOR_OUTPUT_MARKER}`)
             : `${base}\n\n${input.addenda}`;
     return fillTemplate(template, {
-        dossier: input.dossierText,
+        dossier: input.dossierText || '(none)',
         lastGmTurn: input.lastAssistant,
         playerInput: input.userMessage,
         activeNpcs: input.npcSummary,
         recentEvents: input.recentEvents,
         worldFacts: input.worldFacts?.length ? input.worldFacts.join('\n') : '(none)',
+        storySoFar: input.storySoFar || '(nothing recorded yet)',
+        openThreads: input.openThreads || '(none recorded)',
+        pastMoves: input.pastMoves || '(none yet)',
+        playerCharacter: input.playerCharacter || "(not named here: the one whose actions the player's message describes)",
+        strength,
+        moveNames: input.bold ? BOLD_MOVES : LIGHT_MOVES,
     });
 }
 
@@ -282,6 +324,16 @@ export interface DirectorBriefInput {
      * against. Rendered verbatim into VERIFIED FACTS. Generic by design — travel
      * is the first caller, not the only one. */
     worldFacts?: string[];
+    /** The last scenes and how they felt (`buildStorySoFar`). */
+    storySoFar?: string;
+    /** Unfinished business (`buildOpenThreads`). */
+    openThreads?: string;
+    /** The Director's own last briefs (`buildPastMoves`). */
+    pastMoves?: string;
+    /** The player character's name; the Director never steers them. */
+    playerCharacter?: string;
+    /** The `directorBold` block. Off: pacing and existing threads only. */
+    bold?: boolean;
     /** Rendered helper-injection cards (`renderHelperInjections('director', …)`). Part
      *  of the cache key: editing or toggling a card re-runs the Director. */
     addenda?: string;
@@ -320,7 +372,7 @@ export interface DirectorBriefInput {
  * the existing no-warning behavior for an explicitly aborted outer signal;
  * other errors may log once.
  *
- * Once-per-input: a second call with the same `(campaignId, userMessage)` returns
+ * Once-per-input: a second call with the same cache key returns
  * the cached result without re-invoking the LLM. The cache is cleared on
  * campaign switch (invariant 7) — call `clearDirectorBriefCache()` from the
  * campaign-switch path, or rely on the lazy clear when the campaignId changes.
@@ -337,6 +389,8 @@ export async function runDirectorBrief(input: DirectorBriefInput): Promise<strin
         cache &&
         cache.campaignId === input.campaignId &&
         cache.userMessage === input.userMessage &&
+        cache.lastAssistant === input.lastAssistant &&
+        cache.bold === (input.bold === true) &&
         (cache.addenda ?? '') === (input.addenda ?? '')
     ) {
         return cache.brief;
@@ -369,6 +423,11 @@ export async function runDirectorBrief(input: DirectorBriefInput): Promise<strin
             npcSummary,
             recentEvents,
             worldFacts: input.worldFacts,
+            storySoFar: input.storySoFar,
+            openThreads: input.openThreads,
+            pastMoves: input.pastMoves,
+            playerCharacter: input.playerCharacter,
+            bold: input.bold,
             addenda: input.addenda,
         });
 
@@ -408,6 +467,8 @@ export async function runDirectorBrief(input: DirectorBriefInput): Promise<strin
         cache = {
             campaignId: input.campaignId ?? '',
             userMessage: input.userMessage,
+            lastAssistant: input.lastAssistant,
+            bold: input.bold === true,
             addenda: input.addenda ?? '',
             brief,
         };
