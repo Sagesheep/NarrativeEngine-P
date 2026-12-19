@@ -154,7 +154,7 @@ describe('Rules Retriever Scoring & Matching', () => {
 describe('Payload Builder Integration', () => {
     const baseContext = (): GameContext => ({
         loreRaw: '',
-        rulesRaw: '',
+        rulesRaw: '### Attack Actions\nRoll a d20 for attack actions.',
         canonState: '',
         headerIndex: '',
         starter: '',
@@ -186,6 +186,15 @@ describe('Payload Builder Integration', () => {
         const firstSystem = payload.messages.find(m => m.role === 'system');
         expect(firstSystem).toBeDefined();
         expect(firstSystem!.content).toContain('Complete Raw Rules');
+    });
+
+    it('sends no leftover chunks once the rules are cleared', () => {
+        const ctx = baseContext();
+        ctx.rulesRaw = '';
+        const payload = buildPayload({ settings: baseSettings(), context: ctx, history: [], userMessage: 'Hello', relevantRules: ctx.rulesChunks, rulesManifest: '## Stealth' });
+        const sent = JSON.stringify(payload.messages);
+        expect(sent).not.toContain('Attack Actions');
+        expect(sent).not.toContain('Stealth');
     });
 
     it('injects relevant RAG rules and enforces budget limits', () => {

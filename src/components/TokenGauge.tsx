@@ -3,7 +3,6 @@ import type React from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { useShallow } from 'zustand/react/shallow';
 import { countTokens } from '../services/infrastructure/tokenizer';
-import { DEFAULT_RULES } from '../services/rules/defaultRules';
 import {
     minifyBookkeepingStub,
 } from '../services/turn/contextMinifier';
@@ -28,7 +27,7 @@ export function TokenGauge() {
     const systemText = useMemo(() => {
         const parts: string[] = [];
         if (context.loreRaw) parts.push(context.loreRaw);
-        if (context.rulesRaw || DEFAULT_RULES) parts.push(context.rulesRaw || DEFAULT_RULES);
+        if (context.rulesRaw?.trim()) parts.push(context.rulesRaw);
         if (context.canonStateActive && context.canonState) parts.push(context.canonState);
         if (context.headerIndexActive && context.headerIndex) parts.push(context.headerIndex);
         if (context.starterActive && context.starter) parts.push(context.starter);

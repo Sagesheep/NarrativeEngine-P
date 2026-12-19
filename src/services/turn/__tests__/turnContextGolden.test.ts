@@ -16,6 +16,7 @@
 //  - Turn-flow test: a `runTurn` integration test (mocked provider) asserts the
 //    same messages flow into `sendMessage` and the same snapshot is captured.
 //    Guards the bus-threading + reach-around kills.
+import { DEFAULT_RULES } from '../../rules/defaultRules';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { buildPayload } from '../../payload/payloadBuilder';
 import type {
@@ -46,7 +47,7 @@ import type { SlottedRagSnippet } from '../../archive-memory/slottedRag';
 function baseContext(): GameContext {
     return {
         loreRaw: '',
-        rulesRaw: '',
+        rulesRaw: DEFAULT_RULES,
         canonState: 'The kingdom of Alderia lies east of the Spine.',
         headerIndex: 'CHAPTER 1 — The Road.',
         starter: 'You stand at a crossroads.',

@@ -1,6 +1,5 @@
 import type { AppSettings, GameContext, LoreChunk } from '../../types';
 import { countTokens } from '../infrastructure/tokenizer';
-import { DEFAULT_RULES } from '../rules/defaultRules';
 import type { TraceCollector } from './traceCollector';
 import { renderPrompt } from '../prompts/promptRegistry';
 import { defaultPromptText } from '../prompts/promptCatalog';
@@ -63,9 +62,12 @@ export function buildStable(opts: {
     // The user's custom Action Resolution rules are NEVER overwritten — die-type guidance
     // lives in the roll_dice tool description (toolHandlers.ts). This fixes the issue where
     // enabling the dice tool silently nuked non-d20 campaign rules.
-    const effectiveRules = context.rulesRaw || DEFAULT_RULES;
+    //
+    // An empty Rules box sends no rules: no built-in fallback, and no chunks left over
+    // from a ruleset that has since been cleared.
+    const hasRules = !!context.rulesRaw?.trim();
 
-    const hasRulesRAG = (context.rulesChunks?.length ?? 0) > 0;
+    const hasRulesRAG = hasRules && (context.rulesChunks?.length ?? 0) > 0;
     if (hasRulesRAG && relevantRules && relevantRules.length > 0) {
         let rulesTokens = 0;
         const acceptedChunks: LoreChunk[] = [];
@@ -82,8 +84,8 @@ export function buildStable(opts: {
         }
         retrievedRulesContent = ragText;
         collector.addTrace({ source: 'RAG Rules', classification: 'volatile_state', tokens: rulesTokens, reason: `RAG injected (${acceptedChunks.length} chunks) — volatile (per-turn selection)`, included: true, position: 'system_dynamic' });
-    } else {
-        const rulesText = effectiveRules;
+    } else if (hasRules) {
+        const rulesText = context.rulesRaw;
         stableParts.push(rulesText);
         collector.addTrace({ source: 'Raw Rules', classification: 'stable_truth', tokens: countTokens(rulesText), reason: 'Complete rules list (RAG not loaded or below threshold)', included: true, position: 'system_static' });
     }

@@ -33,7 +33,8 @@ export function gatherLoreAndRules(
     const rulesBudget = Math.floor(
         (state.settings.contextLimit ?? 8192) * (state.settings.rulesBudgetPct ?? 0.10)
     );
-    const rulesResult = (context.rulesChunks?.length ?? 0) > 0
+    // Chunks can outlive a cleared ruleset; an empty Rules box means no rules.
+    const rulesResult = context.rulesRaw?.trim() && (context.rulesChunks?.length ?? 0) > 0
         ? retrieveRelevantRules(
             context.rulesChunks ?? [],
             context.rulesChunkMeta,

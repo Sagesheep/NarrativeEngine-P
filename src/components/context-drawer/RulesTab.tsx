@@ -39,7 +39,7 @@ export function RulesTab() {
     const threshold = Math.floor(rulesBudget * 1.2);
     const tokenCount = countTokens(context.rulesRaw);
     const ragActive = tokenCount > threshold;
-    const usingDefaults = !context.rulesRaw;
+    const noRules = !context.rulesRaw?.trim();
 
     return (
         // Shape A — Editor. The screen root is a flex CHILD of the lightbox's
@@ -84,7 +84,7 @@ export function RulesTab() {
                                 Retrieval
                             </button>
                         </div>
-                        {mode === 'write' && usingDefaults && (
+                        {mode === 'write' && noRules && (
                             <button
                                 onClick={() => updateContext({ rulesRaw: DEFAULT_RULES })}
                                 className="flex items-center gap-1 text-[11px] text-terminal hover:text-text-primary transition-colors font-bold uppercase tracking-wider bg-terminal/10 hover:bg-terminal/20 px-1.5 py-0.5 rounded-sm border border-terminal/20"
@@ -109,9 +109,9 @@ export function RulesTab() {
                 </div>
             ) : (
                 <>
-                    {usingDefaults && (
+                    {noRules && (
                         <p className="text-[12px] text-terminal/80 -mt-2">
-                            Using built-in default rules. Paste your own below to override.
+                            No rules are sent to the AI. Paste your own below, or load the v5.0 example.
                         </p>
                     )}
 

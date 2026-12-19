@@ -59,14 +59,16 @@ export async function searchCampaignRecords(
     const localArchiveIds = [...new Set([...namedIds, ...rankedIds])].slice(0, OOC_ARCHIVE_SCENES);
     const archive = await fetchArchiveScenes(snapshot.campaignId, localArchiveIds, OOC_ARCHIVE_TOKENS);
     const selectedLoreIds = new Set([...semantic.lore, ...semantic.rules]);
-    const chunks = [...snapshot.loreChunks, ...(snapshot.context.rulesChunks ?? [])]
+    // Chunks can outlive a cleared ruleset; an empty Rules box means no rules.
+    const rulesChunks = snapshot.context.rulesRaw?.trim() ? snapshot.context.rulesChunks ?? [] : [];
+    const chunks = [...snapshot.loreChunks, ...rulesChunks]
         .filter(chunk => selectedLoreIds.has(chunk.id) || (!selectedLoreIds.size && chunk.triggerKeywords.some(keyword => question.toLowerCase().includes(keyword.toLowerCase()))))
         .filter((chunk, index, all) => all.findIndex(other => other.id === chunk.id) === index)
         .slice(0, 3);
     const sources: OocSource[] = [
         ...archive.map(scene => ({ kind: 'archive' as const, id: scene.sceneId, label: `Archive scene ${scene.sceneId}`, excerpt: short(scene.content, OOC_SCENE_CHARS) })),
         ...chunks.map(chunk => ({
-            kind: (snapshot.context.rulesChunks ?? []).some(rule => rule.id === chunk.id) ? 'rules' as const : 'lore' as const,
+            kind: rulesChunks.some(rule => rule.id === chunk.id) ? 'rules' as const : 'lore' as const,
             id: chunk.id,
             label: chunk.header || 'Campaign record',
             excerpt: short(chunk.summary || chunk.content, 500),

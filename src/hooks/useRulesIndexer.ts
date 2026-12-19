@@ -29,11 +29,17 @@ export function useRulesIndexer() {
     rulesChunkMetaRef.current = rulesChunkMeta;
 
     const runIndex = useCallback(async () => {
-        if (!activeCampaignId || !rulesRaw || indexingRef.current) return;
+        if (!activeCampaignId || indexingRef.current) return;
 
         const threshold = computeRulesThreshold(contextLimit, rulesBudgetPct);
         const tokenCount = countTokens(rulesRaw);
-        if (tokenCount <= threshold) return;
+        if (tokenCount <= threshold) {
+            // Cleared, or short enough to send verbatim: drop chunks from the previous
+            // ruleset, and forget its hash so pasting it back indexes it again.
+            lastIndexedHash.current = '';
+            if (useAppStore.getState().context.rulesChunks?.length) updateContext({ rulesChunks: [] });
+            return;
+        }
 
         const hash = `${rulesRaw.length}_${tokenCount}_${fnv1a(rulesRaw)}`;
         if (hash === lastIndexedHash.current) return;

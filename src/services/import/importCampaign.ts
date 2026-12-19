@@ -504,7 +504,7 @@ export async function createCampaignFromImport(plan: ImportPlan, deps: CreateDep
     // 4 ── Ledger.
     await deps.saveNPCLedger(campaignId, npcs);
 
-    // 5 ── State. `rulesRaw` stays '' — the app's own ruleset is authoritative.
+    // 5 ── State. `rulesRaw` stays '' — no rules are sent until the user adds some.
     //      DEFAULT_CONTEXT is a partial literal (campaignInit casts it the same
     //      way); the cast is the established shape, not a shortcut.
     const context = {

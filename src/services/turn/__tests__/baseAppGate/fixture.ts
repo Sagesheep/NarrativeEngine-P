@@ -11,6 +11,7 @@
 // data. No user campaign may be read or written. The campaign id is fixed
 // and never collides with anything on disk.
 
+import { DEFAULT_RULES } from '../../../rules/defaultRules';
 import type {
     AppSettings,
     GameContext,
@@ -55,7 +56,7 @@ export function fixtureSettings(): AppSettings {
 export function fixtureContext(): GameContext {
     return {
         loreRaw: '',
-        rulesRaw: '',
+        rulesRaw: DEFAULT_RULES,
         canonState: 'The kingdom of Alderia lies east of the Spine.',
         headerIndex: 'CHAPTER 1 — The Road.',
         starter: 'You stand at a crossroads.',

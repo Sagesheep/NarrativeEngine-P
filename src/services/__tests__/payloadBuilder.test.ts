@@ -57,14 +57,13 @@ const baseSettings = (): AppSettings => ({
     contextLimit: 8192,
 } as unknown as AppSettings);
 
-describe('buildPayload — default rules fallback', () => {
-    it('injects DEFAULT_RULES when rulesRaw is empty', () => {
+describe('buildPayload — rules text', () => {
+    it.each(['', '  \n'])('sends no rules when rulesRaw is blank (%j)', (blank) => {
         const ctx = baseContext();
-        ctx.rulesRaw = '';
+        ctx.rulesRaw = blank;
         const result = buildPayload({ settings: baseSettings(), context: ctx, history: [], userMessage: 'I look around' });
-        const firstSystem = result.messages.find(m => m.role === 'system');
-        expect(firstSystem).toBeDefined();
-        expect(firstSystem!.content).toContain('ROLE: GM of a believable world');
+        expect(JSON.stringify(result.messages)).not.toContain('ROLE: GM of a believable world');
+        expect(result.trace?.some(t => t.source === 'Raw Rules')).toBe(false);
     });
 
     it('uses user-provided rulesRaw instead of DEFAULT_RULES', () => {
@@ -193,7 +192,7 @@ function makeDivergenceRegister(text: string): DivergenceRegister {
 // ── Scenario 1: Minimal ────────────────────────────────────────────────────────
 describe('buildPayload — scenario 1: minimal', () => {
     it('first message is system and contains stable preamble (rules text)', () => {
-        const result = buildPayload({ settings: baseSettings(), context: baseContext(), history: [], userMessage: 'Hello world' });
+        const result = buildPayload({ settings: baseSettings(), context: { ...baseContext(), rulesRaw: DEFAULT_RULES }, history: [], userMessage: 'Hello world' });
         // Minimum: at least a stable system message + final user message.
         expect(result.messages.length).toBeGreaterThanOrEqual(2);
         expect(result.messages[0].role).toBe('system');
@@ -1048,7 +1047,7 @@ describe('buildPayload — scenario 9: smart bookkeeping vs legacy', () => {
 // ── Scenario 10: cache_control: ephemeral markers ──────────────────────────────
 describe('buildPayload — cache_control: ephemeral markers', () => {
     it('stable content system message has cache_control: ephemeral', () => {
-        const result = buildPayload({ settings: baseSettings(), context: baseContext(), history: [], userMessage: 'Hello world' });
+        const result = buildPayload({ settings: baseSettings(), context: { ...baseContext(), rulesRaw: DEFAULT_RULES }, history: [], userMessage: 'Hello world' });
         const stableMsg = result.messages.find(
             m => m.role === 'system' && typeof m.content === 'string' && m.content.includes('ROLE: GM of a believable world')
         );
