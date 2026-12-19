@@ -15,6 +15,7 @@ import { GlossaryTab } from './context-drawer/GlossaryTab';
 import { EnginesTab } from './context-drawer/EnginesTab';
 import { ChapterTab } from './context-drawer/ChapterTab';
 import { MemoryTab } from './context-drawer/MemoryTab';
+import { DirectorModeControl } from './context-drawer/DirectorModeControl';
 import { ScreenLightbox } from './ScreenLightbox';
 import {
     readRegion, subscribeToRegion, isHeaderStatusEntry,
@@ -206,7 +207,7 @@ export function ContextNavigationDrawer() {
                                         <span className="flex-1 text-left">{group.label}</span>
                                         {groupBadge !== undefined && <span className="text-terminal font-mono">{groupBadge}</span>}
                                     </button>
-                                    {isExpanded && (group.id === 'injections' ? <InjectionQuickControls /> : <div data-motion="reveal" className="pb-1">{legacyLeaves[group.id].map((leaf) => <NavRow key={leaf.id} leaf={leaf} />)}</div>)}
+                                    {isExpanded && (group.id === 'injections' ? <InjectionQuickControls /> : <div data-motion="reveal" className="pb-1">{legacyLeaves[group.id].map((leaf) => <NavRow key={leaf.id} leaf={leaf} />)}{group.id === 'story' && <DirectorModeControl />}</div>)}
                                 </section>
                             );
                         })}

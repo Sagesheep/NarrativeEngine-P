@@ -408,7 +408,7 @@ The main game loop flows through `runTurn()` in `turnOrchestrator.ts` (234 lines
 2. **addUserTurnMessage**: Synchronously adds the player's message bubble.
 3. **gatherTurnContext**: Gathers parallel context via `gatherContext()`.
 4. **runIntroEngineStage**: Tier-gated NPC introductions.
-5. **runDirectorStage**: Travel facts + watchdog dossier + director brief. The Director manages story flow: it reads recent scene rhythm, open threads and its own past briefs (`directorScene.ts`; briefs are kept on the GM message as `directorBrief`) and returns one move (HOLD/PRESS/TURN/PAY OFF/CUT). `directorBold` (off by default) adds a sixth move, COMPLICATE, which brings in something new. Skipped entirely under Absolute Command.
+5. **runDirectorStage**: Travel facts + watchdog dossier + director brief. The Director manages story flow: it reads recent scene rhythm, open threads and its own past briefs (`directorScene.ts`; briefs are kept on the GM message as `directorBrief`) and returns one move (HOLD/PRESS/TURN/PAY OFF/CUT). `directorBold` (off by default) adds a sixth move, COMPLICATE, which brings in something new. Players pick Off / Light / Bold in the Context drawer under Story → Memory (`DirectorModeControl.tsx`, `directorMode.ts`), which writes `directorBrief`, `directorBold` and the `director.brief` contribution together. Skipped entirely under Absolute Command.
 5b. **runPromptInterception**: Mod prompt interceptors (guarded by `hasPromptInterceptors()`).
 5c. **runFactPublication**: Mod fact publishers.
 6. **buildTurnPayload**: Compiles the 5-block payload; emits `turn.payloadBuilt`.
