@@ -295,6 +295,36 @@ function transformGeminiTools(tools: unknown[]): unknown[] {
     return [{ functionDeclarations: declarations }];
 }
 
+/** Claude takes a flat tool with `input_schema`; it rejects OpenAI's `type: 'function'` wrapper. */
+function transformClaudeTools(tools: unknown[]): unknown[] {
+    return (tools as { function: { name: string; description: string; parameters: unknown } }[]).map(t => ({
+        name: t.function.name,
+        description: t.function.description,
+        input_schema: t.function.parameters,
+    }));
+}
+
+/**
+ * Claude Opus 4.7+, every Claude 5 model, Fable and Mythos think adaptively: they
+ * return a 400 for `budget_tokens` and for custom temperature / top_p / top_k.
+ */
+export function isAdaptiveClaude(modelName: string): boolean {
+    if (/claude-(fable|mythos)/i.test(modelName)) return true;
+    const m = /claude-(?:opus|sonnet|haiku)-(\d{1,2})(?:[-.](\d{1,2}))?(?!\d)/i.exec(modelName);
+    if (!m) return false;
+    const major = Number(m[1]);
+    return major >= 5 || (major === 4 && Number(m[2] ?? 0) >= 7);
+}
+
+// These models cannot switch thinking off, so 'off' asks for the least of it.
+const CLAUDE_EFFORT_MAP: Record<ThinkingEffort, string> = {
+    off: 'low', low: 'low', medium: 'medium', high: 'high', max: 'max'
+};
+// Thinking counts against max_tokens. Without headroom a short utility call can spend it all and return nothing.
+const CLAUDE_ADAPTIVE_RESERVE: Record<ThinkingEffort, number> = {
+    off: 4096, low: 4096, medium: 8192, high: 16384, max: 32768
+};
+
 /** Fields the app reads the reply by; a custom body may not change them. */
 const PROTECTED_BODY_FIELDS = new Set(['messages', 'contents', 'stream']);
 
@@ -359,7 +389,10 @@ function buildBaseChatBody(
     if (format === 'claude') {
         const { system, messages: convMessages } = transformClaudeMessages(messages);
         const answerTokens = options?.sampling?.max_tokens ?? options?.max_tokens ?? 16384;
-        const maxTokens = withThinkingReserve(format, effort, answerTokens, (provider as EndpointConfig).maxOutputTokens);
+        const adaptive = isAdaptiveClaude(provider.modelName);
+        const maxTokens = adaptive
+            ? answerTokens + CLAUDE_ADAPTIVE_RESERVE[effort ?? 'medium']
+            : withThinkingReserve(format, effort, answerTokens, (provider as EndpointConfig).maxOutputTokens);
         const body: Record<string, unknown> = {
             model: provider.modelName,
             messages: convMessages,
@@ -368,19 +401,27 @@ function buildBaseChatBody(
         };
         if (system) body.system = system;
 
-        if (effort && effort !== 'off') {
-            const budget = CLAUDE_BUDGET_MAP[effort];
-            if (budget !== undefined) {
-                body.thinking = { type: 'enabled', budget_tokens: budget };
+        if (adaptive) {
+            if (effort) body.output_config = { effort: CLAUDE_EFFORT_MAP[effort] };
+        } else {
+            if (effort && effort !== 'off') {
+                const budget = CLAUDE_BUDGET_MAP[effort];
+                if (budget !== undefined) {
+                    body.thinking = { type: 'enabled', budget_tokens: budget };
+                }
             }
+
+            if (options?.temperature !== undefined) body.temperature = options.temperature;
+            else if (options?.sampling?.temperature !== undefined) body.temperature = options.sampling.temperature;
+            if (options?.sampling?.top_p !== undefined) body.top_p = options.sampling.top_p;
+            if (options?.sampling?.top_k !== undefined) body.top_k = options.sampling.top_k;
         }
 
-        if (options?.temperature !== undefined) body.temperature = options.temperature;
-        else if (options?.sampling?.temperature !== undefined) body.temperature = options.sampling.temperature;
-        if (options?.sampling?.top_p !== undefined) body.top_p = options.sampling.top_p;
-        if (options?.sampling?.top_k !== undefined) body.top_k = options.sampling.top_k;
-
-        if (options?.tools && options.tools.length > 0) body.tools = options.tools;
+        if (options?.tools && options.tools.length > 0) {
+            body.tools = transformClaudeTools(options.tools);
+            // The turn loop answers one tool call per reply.
+            body.tool_choice = { type: 'auto', disable_parallel_tool_use: true };
+        }
         return body;
     }
 
