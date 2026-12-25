@@ -23,6 +23,7 @@ vi.mock('../lib/embedder.js', async (importOriginal) => {
         getActiveModelKey: () => state.active,
         isModelDownloaded: (k) => !!state.downloaded[k],
         downloadModel: (...args) => state.download(...args),
+        loadCustomModel: (...args) => state.loadCustom(...args),
         setActiveModel: vi.fn((k) => { state.active = k; }),
         warmup: vi.fn(async () => true),
     };
@@ -32,6 +33,10 @@ vi.mock('../lib/vectorStore.js', () => ({
     getDb: vi.fn(() => null),
     markVectorStoreUnavailable: vi.fn(),
     EMBEDDING_VERSIONS: { scene: 2, lore: 1, rule: 1 },
+}));
+vi.mock('../lib/embeddingModelHub.js', async (importOriginal) => ({
+    ...(await importOriginal()),
+    inspectHubModel: (...args) => state.inspect(...args),
 }));
 vi.mock('../lib/embedJobs.js', () => ({ getActiveJobs: () => state.jobs }));
 vi.mock('../services/archiveService.js', () => ({ reindexEmbeddings: vi.fn(async () => ({})) }));
@@ -136,5 +141,73 @@ describe('embedding model service', () => {
         expect(() => svc.selectEmbeddingModel('klingon')).toThrow(/Unknown/);
         state.jobs = [{ campaignId: 'c', kind: 'archive' }];
         expect(() => svc.selectEmbeddingModel('multilingual')).toThrow(svc.EmbeddingModelError);
+    });
+});
+
+describe('custom Hugging Face models', () => {
+    const found = {
+        requestedId: 'google/embeddinggemma-300m', id: 'onnx-community/embeddinggemma-300m-ONNX',
+        dtype: 'q8', weightsFile: 'onnx/model_quantized.onnx', dataFiles: ['onnx/model_quantized.onnx_data'],
+        approxDownloadMB: 330, pooling: null, queryPrefix: 'q: ', passagePrefix: 'p: ',
+    };
+    const key = 'custom:onnx-community/embeddinggemma-300m-ONNX';
+    const pipeline = { fake: true };
+    const specOf = (f) => ({ ...f, key, provider: 'local-custom', dims: 768, pooling: 'sentence_embedding' });
+    const savedModels = () => JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8')).settings.embeddingCustomModels ?? [];
+
+    beforeEach(() => {
+        for (const m of embedder.listModels()) if (m.key.startsWith('custom:')) embedder.deleteCustomModel(m.key);
+        state.inspect = vi.fn(async () => ({ ...found }));
+        state.loadCustom = vi.fn(async (f) => ({ model: pipeline, spec: specOf(f) }));
+    });
+
+    it('downloads, lists and switches to it, with the edited prefix', async () => {
+        await svc.addCustomModel({ url: found.id, queryPrefix: 'mine: ' });
+        expect(svc.getEmbeddingModelStatus().download).toMatchObject({ key, estimateMB: 330 });
+        await settle();
+        expect(embedder.setActiveModel).toHaveBeenCalledWith(key, pipeline);
+        expect(savedChoice()).toBe(key);
+        expect(savedModels()).toEqual([expect.objectContaining({ key, dims: 768, queryPrefix: 'mine: ', passagePrefix: 'p: ' })]);
+        expect(svc.getEmbeddingModelStatus().models.at(-1)).toMatchObject({ key, custom: true });
+        expect(embedder.formatQuery('x', key)).toBe('mine: x');
+    });
+
+    it('leaves nothing behind when the model does not work', async () => {
+        state.loadCustom = vi.fn(async () => { throw new Error('bad model'); });
+        await svc.addCustomModel({ url: found.id });
+        await settle();
+        expect(svc.getEmbeddingModelStatus().download).toMatchObject({ state: 'failed', error: 'bad model' });
+        expect(savedModels()).toEqual([]);
+        expect(state.active).toBe('english');
+    });
+
+    it('is ready for another try after a failed lookup, and refuses a second add meanwhile', async () => {
+        let fail;
+        state.inspect = vi.fn(() => new Promise((_, rej) => { fail = rej; }));
+        const first = svc.addCustomModel({ url: 'a/b' });
+        await expect(svc.addCustomModel({ url: 'a/b' })).rejects.toMatchObject({ status: 409 });
+        fail(new Error('nope'));
+        await expect(first).rejects.toThrow('nope');
+        expect(svc.getEmbeddingModelStatus().download.state).toBe('idle');
+    });
+
+    it('refuses a model the registry already has', async () => {
+        state.inspect = vi.fn(async () => ({ ...found, id: 'Xenova/multilingual-e5-small' }));
+        await expect(svc.previewCustomModel('x/y')).rejects.toMatchObject({ status: 409 });
+    });
+
+    it('removes only an added model that is not running, with its files', async () => {
+        await svc.addCustomModel({ url: found.id });
+        await settle();
+        expect(() => svc.removeCustomModel(key)).toThrow(/Switch to another/);
+        expect(() => svc.removeCustomModel('multilingual')).toThrow(/not a model you added/);
+
+        const dir = path.join(tmpDir, '.embeddings_cache', ...found.id.split('/'));
+        fs.mkdirSync(dir, { recursive: true });
+        state.active = 'english';
+        svc.removeCustomModel(key);
+        expect(fs.existsSync(dir)).toBe(false);
+        expect(savedModels()).toEqual([]);
+        expect(savedChoice()).toBe('english');
     });
 });

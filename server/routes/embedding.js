@@ -7,6 +7,9 @@ import { wrapAsync } from '../lib/asyncHandler.js';
 import {
     getEmbeddingModelStatus,
     selectEmbeddingModel,
+    previewCustomModel,
+    addCustomModel,
+    removeCustomModel,
     EmbeddingModelError,
 } from '../services/embeddingModelService.js';
 
@@ -19,6 +22,16 @@ function suggestSpeed(cores, totalMemGB) {
     if (cores >= 12 && totalMemGB >= 16) return 'aggressive';
     if (cores >= 6 && totalMemGB >= 8) return 'balanced';
     return 'eco';
+}
+
+/** Run `fn`, answering an EmbeddingModelError with its own status and message. */
+async function withModelErrors(res, fn) {
+    try {
+        await fn();
+    } catch (err) {
+        if (!(err instanceof EmbeddingModelError)) throw err;
+        res.status(err.status).json({ error: err.message });
+    }
 }
 
 export function createEmbeddingRouter() {
@@ -42,15 +55,26 @@ export function createEmbeddingRouter() {
 
     // Choose a model: switches at once when it is on disk, otherwise starts the
     // download (202) and switches when it finishes. Poll GET for progress.
-    router.post('/api/embedding/model', wrapAsync((req, res) => {
-        try {
-            const { status } = selectEmbeddingModel(req.body?.key);
-            res.status(status === 'downloading' ? 202 : 200).json({ result: status, ...getEmbeddingModelStatus() });
-        } catch (err) {
-            if (err instanceof EmbeddingModelError) return res.status(err.status).json({ error: err.message });
-            throw err;
-        }
-    }));
+    router.post('/api/embedding/model', wrapAsync((req, res) => withModelErrors(res, () => {
+        const { status } = selectEmbeddingModel(req.body?.key);
+        res.status(status === 'downloading' ? 202 : 200).json({ result: status, ...getEmbeddingModelStatus() });
+    })));
+
+    // A model from Hugging Face. Preview looks the URL up and downloads nothing;
+    // POST adds it (202) and switches when the download finishes; DELETE removes one.
+    router.post('/api/embedding/custom/preview', wrapAsync((req, res) => withModelErrors(res, async () => {
+        res.json(await previewCustomModel(req.body?.url));
+    })));
+
+    router.post('/api/embedding/custom', wrapAsync((req, res) => withModelErrors(res, async () => {
+        const { status } = await addCustomModel(req.body ?? {});
+        res.status(202).json({ result: status, ...getEmbeddingModelStatus() });
+    })));
+
+    router.delete('/api/embedding/custom', wrapAsync((req, res) => withModelErrors(res, () => {
+        removeCustomModel(req.body?.key);
+        res.json(getEmbeddingModelStatus());
+    })));
 
     // Host hardware summary + a suggested indexing speed. Used once on first run to
     // offer a sensible default the user can accept or change.

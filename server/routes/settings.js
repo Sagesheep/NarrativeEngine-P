@@ -37,8 +37,9 @@ function blankApiKeys(node) {
  *   embeddingModelKey                — the player's embedding model, changed only
  *                                      through /api/embedding/model so the switch
  *                                      can download first and then re-index.
+ *   embeddingCustomModels            — models added from Hugging Face (embedder.js)
  */
-export const SERVER_OWNED_SETTING_KEYS = Object.freeze(['embeddingDims', 'embeddingModelId', 'embeddingModelKey']);
+export const SERVER_OWNED_SETTING_KEYS = Object.freeze(['embeddingDims', 'embeddingModelId', 'embeddingModelKey', 'embeddingCustomModels']);
 
 /** `incoming` with the server-owned keys taken from `existing`, never from the client. */
 export function keepServerOwnedSettings(existing, incoming) {

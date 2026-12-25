@@ -1107,6 +1107,18 @@ export const en = {
     'settings.embeddingModel.reindexFailed': 'Re-index stopped: {{error}}. Use Re-index Now on each campaign.',
     'settings.embeddingModel.switched': 'Memory search model changed. Re-indexing campaigns…',
     'settings.embeddingModel.error': 'Could not change the model: {{error}}',
+    'settings.embeddingModel.custom.title': 'Add a model from Hugging Face',
+    'settings.embeddingModel.custom.help': 'Paste the link of any embedding model. If needed, a public ONNX version of it is looked up for you.',
+    'settings.embeddingModel.custom.check': 'Check',
+    'settings.embeddingModel.custom.converted': 'The files come from {{id}}, an ONNX version of {{requested}} that this app can run well.',
+    'settings.embeddingModel.custom.advanced': 'Prefixes and pooling',
+    'settings.embeddingModel.custom.advancedHelp': 'Filled in from the model where possible. Wrong values make recall worse without any error, so change them only to match the model card.',
+    'settings.embeddingModel.custom.queryPrefix': 'Search prefix',
+    'settings.embeddingModel.custom.passagePrefix': 'Stored text prefix',
+    'settings.embeddingModel.custom.pooling': 'Pooling',
+    'settings.embeddingModel.custom.poolingAuto': 'Automatic (recommended)',
+    'settings.embeddingModel.custom.remove': 'Remove model',
+    'settings.embeddingModel.custom.removeConfirm': 'Remove {{name}} and delete its downloaded files?',
 } as const;
 
 /** Every valid translation key. Locales are checked against this. */

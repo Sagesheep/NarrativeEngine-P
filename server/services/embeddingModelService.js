@@ -1,8 +1,9 @@
 /**
  * Embedding model choice: download, switch, re-index.
  *
- * The player picks between the built-in English model and an opt-in multilingual
- * one (registry in `server/lib/embedder.js`). Switching is:
+ * The player picks between the built-in English model, the opt-in downloads
+ * (registry in `server/lib/embedder.js`) and any models they added from Hugging
+ * Face (looked up by `embeddingModelHub.js`). Switching is:
  *
  *   1. download — load the new model's pipeline with a progress callback, while
  *      the current model keeps serving. Offline or a failed download leaves
@@ -20,7 +21,6 @@
  * Re-index Now fixes.
  */
 import {
-    EMBEDDING_MODELS,
     DEFAULT_EMBEDDING_MODEL_KEY,
     EMBEDDING_MODEL_SETTING_KEY,
     ModelChangedError,
@@ -28,6 +28,12 @@ import {
     readSelectedModelKey,
     isModelDownloaded,
     downloadModel,
+    listModels,
+    findModel,
+    customModelKey,
+    loadCustomModel,
+    saveCustomModel,
+    deleteCustomModel,
     setActiveModel,
     warmup,
 } from '../lib/embedder.js';
@@ -36,8 +42,9 @@ import { getActiveJobs } from '../lib/embedJobs.js';
 import { SETTINGS_FILE, readJson, writeJson } from '../lib/fileStore.js';
 import { reindexEmbeddings } from './archiveService.js';
 import { reindexCampaignRules } from '../routes/rules.js';
+import { inspectHubModel, applyCustomOptions, HubModelError } from '../lib/embeddingModelHub.js';
 
-const idleDownload = () => ({ key: null, state: 'idle', loaded: 0, total: 0, error: null });
+const idleDownload = () => ({ key: null, state: 'idle', loaded: 0, total: 0, estimateMB: 0, error: null });
 const idleReindex = () => ({ state: 'idle', done: 0, total: 0, error: null });
 
 let download = idleDownload();
@@ -59,12 +66,13 @@ export function getEmbeddingModelStatus() {
         selected: readSelectedModelKey(),
         active: getActiveModelKey(),
         defaultKey: DEFAULT_EMBEDDING_MODEL_KEY,
-        models: Object.values(EMBEDDING_MODELS).map(m => ({
+        models: listModels().map(m => ({
             key: m.key,
             id: m.id,
             dims: m.dims,
             approxDownloadMB: m.approxDownloadMB,
             downloaded: isModelDownloaded(m.key),
+            custom: m.key === customModelKey(m.id),
         })),
         download: { ...download },
         reindex: { ...reindex },
@@ -84,7 +92,7 @@ function busyReason() {
  * @returns {{ status: 'unchanged' | 'switched' | 'downloading' }}
  */
 export function selectEmbeddingModel(key) {
-    if (!EMBEDDING_MODELS[key]) throw new EmbeddingModelError(400, `Unknown embedding model: ${key}`);
+    if (!findModel(key)) throw new EmbeddingModelError(400, `Unknown embedding model: ${key}`);
     if (key === getActiveModelKey()) {
         // Already running it (e.g. picking English back while a never-finished
         // multilingual choice was saved): record the choice, nothing to rebuild.
@@ -98,8 +106,59 @@ export function selectEmbeddingModel(key) {
         activate(key, null);
         return { status: 'switched' };
     }
-    void runDownload(key);
+    void runDownload(key, findModel(key).approxDownloadMB, async () => ({ model: await downloadModel(key, onProgress) }));
     return { status: 'downloading' };
+}
+
+/** Hub errors carry a status and a message for the player; pass both on. */
+async function lookUp(input, options) {
+    try {
+        const found = applyCustomOptions(await inspectHubModel(input), options);
+        const builtIn = listModels().find(m => m.id === found.id && m.key !== customModelKey(m.id));
+        if (builtIn) throw new EmbeddingModelError(409, `"${found.id}" is already in the list above.`);
+        return found;
+    } catch (err) {
+        if (err instanceof HubModelError) throw new EmbeddingModelError(err.status, err.message);
+        throw err;
+    }
+}
+
+/** What adding the Hugging Face model at `url` would download and how it would run. */
+export async function previewCustomModel(url) {
+    const { requestedId, id, dtype, approxDownloadMB, pooling, queryPrefix, passagePrefix } = await lookUp(url);
+    return { requestedId, id, dtype, approxDownloadMB, pooling, queryPrefix, passagePrefix };
+}
+
+/**
+ * Add the Hugging Face model at `url`: look it up, then download it and switch to
+ * it in the background. It joins the list only once it has loaded and produced
+ * vectors, so a model that does not work leaves nothing behind in settings.
+ */
+export async function addCustomModel({ url, pooling, queryPrefix, passagePrefix } = {}) {
+    const busy = busyReason();
+    if (busy) throw new EmbeddingModelError(409, busy);
+    // Claimed before the lookup so a second request cannot start alongside it.
+    download = { ...idleDownload(), state: 'downloading' };
+    let found;
+    try {
+        found = await lookUp(url, { pooling, queryPrefix, passagePrefix });
+    } catch (err) {
+        download = idleDownload();
+        throw err;
+    }
+    void runDownload(customModelKey(found.id), found.approxDownloadMB, () => loadCustomModel(found, onProgress));
+    return { status: 'downloading' };
+}
+
+/** Remove a model the player added, with its downloaded files. */
+export function removeCustomModel(key) {
+    const spec = findModel(key);
+    if (!spec || key !== customModelKey(spec.id)) throw new EmbeddingModelError(404, 'That is not a model you added.');
+    if (key === getActiveModelKey()) throw new EmbeddingModelError(409, 'Switch to another model before removing this one.');
+    const busy = busyReason();
+    if (busy) throw new EmbeddingModelError(409, busy);
+    if (key === readSelectedModelKey()) saveSelectedKey(getActiveModelKey());
+    deleteCustomModel(key);
 }
 
 function onProgress(info) {
@@ -115,12 +174,13 @@ function onProgress(info) {
     download.total = total;
 }
 
-async function runDownload(key) {
-    download = { ...idleDownload(), key, state: 'downloading' };
+/** `load` resolves to the loaded pipeline, plus a `spec` when it is a new custom model. */
+async function runDownload(key, estimateMB, load) {
+    download = { ...idleDownload(), key, estimateMB, state: 'downloading' };
     downloadFiles = {};
-    let model;
+    let model, spec;
     try {
-        model = await downloadModel(key, onProgress);
+        ({ model, spec } = await load());
     } catch (err) {
         // Offline, a dropped connection, or a broken file: the running model is
         // untouched and the choice is not saved, so recall carries on as before.
@@ -131,6 +191,7 @@ async function runDownload(key) {
     // A bulk embed that started during the download would have its result thrown
     // away by the switch; let it finish first.
     while (getActiveJobs().length > 0) await new Promise(r => setTimeout(r, 1000));
+    if (spec) saveCustomModel(spec);
     download = { ...download, state: 'done', loaded: download.total };
     activate(key, model);
 }
