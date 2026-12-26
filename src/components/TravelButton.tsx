@@ -2,6 +2,7 @@ import { openMapTravelPreview } from '../services/turn/mapTravelPreview';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
+import { isModEnabled } from '../services/mods/modEnablement';
 import type { DistanceBand } from '../services/location/distance';
 import { DISTANCE_BANDS, formatDayRange, formatDayRangeForMode } from '../services/location/distance';
 import { TRAVEL_MODES, type TravelMode, gridsPerDayFor } from '../services/location/travelModes';
@@ -48,9 +49,15 @@ export function applyTravelAdvance(): void {
 
 export function TravelButton() {
     const pipelinePhase = useAppStore(s => s.pipelinePhase);
+    // Switching the World Map mod off hides Travel too. A journey already under
+    // way keeps the button, so the player can still finish it.
+    const visible = useAppStore(s => !!s.context.travel
+        || isModEnabled({ id: 'worldmap' }, s.settings?.moduleEnabled));
     const [modalOpen, setModalOpen] = useState(false);
 
     const isStreaming = pipelinePhase !== 'idle';
+
+    if (!visible) return null;
 
     return (
         <>

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TravelButton } from '../TravelButton';
 import { useAppStore } from '../../store/useAppStore';
@@ -42,6 +42,34 @@ describe('TravelButton', () => {
         const btn = screen.getByRole('button', { name: /travel/i });
         expect(btn).toBeVisible();
         expect(btn).not.toHaveAttribute('disabled');
+    });
+
+    describe('with the World Map mod switched off', () => {
+        const settings = useAppStore.getState().settings;
+        beforeEach(() => {
+            useAppStore.setState({ settings: { ...settings, moduleEnabled: { 'mod.worldmap': false } } });
+        });
+        afterEach(() => {
+            cleanup();
+            useAppStore.setState({ settings });
+        });
+
+        it('hides the button, and shows it again when the mod is switched on', () => {
+            render(<TravelButton />);
+            expect(screen.queryByRole('button')).toBeNull();
+            act(() => useAppStore.setState({ settings: { ...settings, moduleEnabled: { 'mod.worldmap': true } } }));
+            expect(screen.getByRole('button', { name: /travel/i })).toBeVisible();
+        });
+
+        it('keeps the button while a journey is under way', () => {
+            useAppStore.setState({
+                context: {
+                    travel: { fromId: 'a', toId: 'b', mode: 'foot', totalLegs: 3, legsDone: 0 },
+                } as unknown as GameContext,
+            });
+            render(<TravelButton />);
+            expect(screen.getByRole('button')).toBeVisible();
+        });
     });
 
     it('is disabled while the pipeline is streaming', () => {
