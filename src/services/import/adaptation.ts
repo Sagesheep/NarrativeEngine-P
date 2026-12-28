@@ -252,21 +252,17 @@ export function batchTargets(extracts: CardExtract[], budgetTokens: number = DEF
 // ─── The prompt ──────────────────────────────────────────────────────────────
 
 
-const MATURE_GUARD = 'Keep every want non-explicit: no sexual, fetish, or graphic-violence motivations.';
-
 /**
  * §9.3 — system rules + the batch's extracts. The `importId` rides in the user
  * message so a stale response from another import can never be mistaken for
- * this one's.
+ * this one's. The system message is exactly the `import.card-wants` prompt the
+ * player can read and edit; add no rules here that the editor does not show.
  */
 export function buildAdaptationMessages(
     batch: CardExtract[],
     importId: string,
-    opts?: { matureMode?: boolean },
 ): AdaptationMessage[] {
-    const matureMode = opts?.matureMode ?? false;
-    const basePrompt = renderPrompt('import.card-wants');
-    const system = matureMode ? basePrompt : `${basePrompt}\n${MATURE_GUARD}`;
+    const system = renderPrompt('import.card-wants');
 
     const blocks = batch.map(e => `--- CHARACTER id: ${e.id} | name: ${e.name || '(unnamed)'} ---\n${e.text}`);
     const ids = batch.map(e => `"${e.id}"`).join(', ');
@@ -484,9 +480,6 @@ export async function runAdaptation(
     const extracts = targets.map(buildCardExtract);
     const batches = batchTargets(extracts, opts.batchTokenBudget ?? DEFAULT_BATCH_TOKEN_BUDGET);
     const signal = deps.signal ?? new AbortController().signal;
-    // `AppSettings.matureMode`, read at the UI call site. Absent means off: the
-    // prompt then carries the guard line, which is the conservative default.
-    const matureMode = opts.matureMode ?? false;
 
     const collected = new Map<string, AdaptationResult>();
     const record = (result: AdaptationResult) => {
@@ -519,7 +512,7 @@ export async function runAdaptation(
         let text: string | null = null;
         let failure = '';
         try {
-            text = await deps.callModel(buildAdaptationMessages(batch, opts.importId, { matureMode }), signal);
+            text = await deps.callModel(buildAdaptationMessages(batch, opts.importId), signal);
         } catch (err) {
             failure = truncateError(err instanceof Error ? err.message : String(err));
         }

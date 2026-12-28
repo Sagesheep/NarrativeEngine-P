@@ -467,7 +467,7 @@ export function NPCLedgerModal() {
                 onProgress: setAdaptProgress,
                 onResult: r => { collectedRef.current.set(r.id, r); applyAdapted(r); publishResults(); },
                 signal: controller.signal,
-            }, { importId: importIdRef.current, matureMode: state.settings?.matureMode ?? false });
+            }, { importId: importIdRef.current });
             // Writing again from the resolved array is deliberate: `onResult` is
             // optional in the contract, and re-applying the same clamped wants to
             // the same row is a no-op.

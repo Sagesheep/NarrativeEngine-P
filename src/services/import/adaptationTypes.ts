@@ -69,8 +69,6 @@ export type AdaptationRunOpts = {
     importId: string;
     /** Input budget per batch in tokens (extracts only). Default ~1,800. */
     batchTokenBudget?: number;
-    /** `AppSettings.matureMode`; when false (default) the prompt forbids mature-tier wants. */
-    matureMode?: boolean;
 };
 
 /** What the Review step shows next to "Living-world adaptation". */

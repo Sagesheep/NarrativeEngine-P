@@ -17,6 +17,7 @@ import type { AdaptationTarget, AdaptationModelCall, AdaptationProgress, Adaptat
 import type { STCard } from '../stCardTypes';
 import type { LLMProvider, NPCEntry } from '../../../types';
 import { sendMessage } from '../../llm/llmService';
+import { renderPrompt } from '../../prompts/promptRegistry';
 
 vi.mock('../../llm/llmService', () => ({
     sendMessage: vi.fn(),
@@ -279,10 +280,8 @@ describe('buildAdaptationMessages (WO-C §9.3 — the prompt)', () => {
         expect(system).not.toContain('never name or target the player character');
     });
 
-    it('adds the mature guard when matureMode is off and drops it when on', () => {
-        expect(buildAdaptationMessages(batch, 'i1', { matureMode: false })[0].content).toContain('non-explicit');
-        expect(buildAdaptationMessages(batch, 'i1')[0].content).toContain('non-explicit');
-        expect(buildAdaptationMessages(batch, 'i1', { matureMode: true })[0].content).not.toContain('non-explicit');
+    it('sends exactly the prompt the player can see and edit, with nothing added', () => {
+        expect(buildAdaptationMessages(batch, 'i1')[0].content).toBe(renderPrompt('import.card-wants'));
     });
 });
 
@@ -615,23 +614,6 @@ describe('runAdaptation (WO-C §9.3 — batched, isolated, cancellable)', () => 
         await runAdaptation(three, { callModel: echoModel, onProgress: p => progress.push(p) }, { importId: 'imp-1' });
         expect(progress).toHaveLength(1);
         expect(progress[0]).toEqual({ done: 0, total: 3, batchIndex: 0, batchCount: 1, inFlight: ['Aria', 'Bran', 'Cass'] });
-    });
-
-    it('threads matureMode into the prompt, defaulting to the guarded wording', async () => {
-        const systems: string[] = [];
-        const spy: AdaptationModelCall = async (messages) => {
-            systems.push(messages.find(m => m.role === 'system')?.content ?? '');
-            return echoModel(messages, new AbortController().signal);
-        };
-
-        await runAdaptation(three, { callModel: spy }, { importId: 'imp-1', matureMode: true });
-        expect(systems[0]).not.toContain('non-explicit');
-
-        await runAdaptation(three, { callModel: spy }, { importId: 'imp-1', matureMode: false });
-        expect(systems[1]).toContain('non-explicit');
-
-        await runAdaptation(three, { callModel: spy }, { importId: 'imp-1' });
-        expect(systems[2]).toContain('non-explicit');
     });
 
     it('sends the import id and no lorebook text to the model', async () => {

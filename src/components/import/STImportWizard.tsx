@@ -458,7 +458,7 @@ export function STImportWizard({ open, onClose, onDone }: { open: boolean; onClo
                 onProgress: setAdaptProgress,
                 onResult: r => { collectedRef.current.set(r.id, r); publishResults(); },
                 signal: controller.signal,
-            }, { importId: importIdRef.current, matureMode });
+            }, { importId: importIdRef.current });
             for (const r of results) collectedRef.current.set(r.id, r);
         } catch (err) {
             // A rejected run (abort, transport collapse) still has to name every
