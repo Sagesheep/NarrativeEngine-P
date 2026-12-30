@@ -752,7 +752,7 @@ export async function runGenerationStage(
                         role: 'assistant',
                         content: engineText || "",
                         reasoning_content: reasoningContent || undefined,
-                        tool_calls: [{ id: toolCall.id, type: 'function', function: { name: toolName, arguments: toolCall.arguments } }]
+                        tool_calls: [{ id: toolCall.id, type: 'function', function: { name: toolName, arguments: toolCall.arguments }, ...(toolCall.thoughtSignature ? { thought_signature: toolCall.thoughtSignature } : {}) }]
                     } as unknown as import('../chatEngine').OpenAIMessage);
 
                     if (dispatchResult.traceResult) {

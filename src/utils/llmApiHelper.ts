@@ -243,9 +243,22 @@ function transformClaudeMessages(messages: { role: string; content: string | nul
     return result;
 }
 
-function transformGeminiMessages(messages: { role: string; content: string | null; tool_calls?: unknown[]; tool_call_id?: string; name?: string; reasoning_content?: string; cache_control?: { type: 'ephemeral' } }[]): { systemInstruction?: { parts: { text: string }[] }; contents: { role: string; parts: unknown[] }[] } {
+/**
+ * Gemini 3 and later reject a tool call sent back without the signature it came
+ * with. Google documents this value for calls that have none, such as saved
+ * history or a call another provider made.
+ */
+const GEMINI_SKIP_SIGNATURE = 'skip_thought_signature_validator';
+
+/** Gemini 1 and 2 (and Gemma) do not require signatures, so they are sent no stand-in. */
+function requiresThoughtSignature(modelName: string): boolean {
+    return /gemini/i.test(modelName) && !/gemini-[12](?!\d)/i.test(modelName);
+}
+
+function transformGeminiMessages(modelName: string, messages: { role: string; content: string | null; tool_calls?: unknown[]; tool_call_id?: string; name?: string; reasoning_content?: string; cache_control?: { type: 'ephemeral' } }[]): { systemInstruction?: { parts: { text: string }[] }; contents: { role: string; parts: unknown[] }[] } {
     const systemParts: string[] = [];
     const contents: { role: string; parts: unknown[] }[] = [];
+    const toolNames = new Map<string, string>();
 
     for (const m of messages) {
         if (m.role === 'system') {
@@ -254,24 +267,32 @@ function transformGeminiMessages(messages: { role: string; content: string | nul
         }
 
         if (m.role === 'assistant') {
-            const tc = (m as { tool_calls?: { id: string; function: { name: string; arguments: string } }[] }).tool_calls;
+            const tc = (m as { tool_calls?: { id: string; thought_signature?: string; function: { name: string; arguments: string } }[] }).tool_calls;
             const parts: unknown[] = [];
             if (m.content) parts.push({ text: m.content });
             if (tc && tc.length > 0) {
                 for (const t of tc) {
                     let args: Record<string, unknown> = {};
                     try { args = JSON.parse(t.function.arguments); } catch { args = { _raw: t.function.arguments }; }
-                    parts.push({ functionCall: { name: t.function.name, args } });
+                    toolNames.set(t.id, t.function.name);
+                    const signature = t.thought_signature
+                        ?? (requiresThoughtSignature(modelName) ? GEMINI_SKIP_SIGNATURE : undefined);
+                    parts.push({
+                        functionCall: { name: t.function.name, args },
+                        ...(signature ? { thoughtSignature: signature } : {}),
+                    });
                 }
             }
-            contents.push({ role: 'model', parts });
+            // Gemini rejects a message with no parts.
+            if (parts.length > 0) contents.push({ role: 'model', parts });
             continue;
         }
 
         if (m.role === 'tool') {
-            const fName = m.name || '';
+            const fName = m.name || toolNames.get(m.tool_call_id ?? '') || '';
+            // Gemini knows only the roles user and model; a tool result is a user turn.
             contents.push({
-                role: 'function',
+                role: 'user',
                 parts: [{ functionResponse: { name: fName, response: { content: m.content || '' } } }],
             });
             continue;
@@ -385,7 +406,7 @@ function buildBaseChatBody(
     }
 
     if (format === 'gemini') {
-        const { systemInstruction, contents } = transformGeminiMessages(messages);
+        const { systemInstruction, contents } = transformGeminiMessages(provider.modelName, messages);
         const body: Record<string, unknown> = {
             contents,
         };
@@ -421,6 +442,14 @@ function buildBaseChatBody(
     const sanitizedMessages = messages.map((m) => {
         const rest = { ...m };
         delete (rest as Record<string, unknown>).cache_control;
+        // Gemini-only; other providers may reject the unknown field.
+        if (rest.tool_calls) {
+            rest.tool_calls = rest.tool_calls.map((call) => {
+                const cleanCall = { ...(call as Record<string, unknown>) };
+                delete cleanCall.thought_signature;
+                return cleanCall;
+            });
+        }
         return rest;
     });
     const body: Record<string, unknown> = {
@@ -524,7 +553,7 @@ export function extractContent(data: unknown, provider: AnyProvider): string {
 export function extractFullReply(data: unknown, provider: AnyProvider): {
     text: string;
     reasoning: string;
-    toolCall?: { id: string; name: string; arguments: string };
+    toolCall?: { id: string; name: string; arguments: string; thoughtSignature?: string };
 } {
     const format = getApiFormat(provider);
     const args = (a: unknown) => (typeof a === 'string' ? a : JSON.stringify(a ?? {}));
@@ -550,13 +579,14 @@ export function extractFullReply(data: unknown, provider: AnyProvider): {
     }
 
     if (format === 'gemini') {
-        const parts = (data as { candidates?: { content?: { parts?: { text?: string; thought?: boolean; functionCall?: { name: string; args: unknown } }[] } }[] })
+        const parts = (data as { candidates?: { content?: { parts?: { text?: string; thought?: boolean; thoughtSignature?: string; functionCall?: { name: string; args: unknown } }[] } }[] })
             ?.candidates?.[0]?.content?.parts ?? [];
-        const fc = parts.find(p => p.functionCall)?.functionCall;
+        const fcPart = parts.find(p => p.functionCall);
+        const fc = fcPart?.functionCall;
         return {
             text: parts.filter(p => !p.thought).map(p => p.text ?? '').join(''),
             reasoning: parts.filter(p => p.thought).map(p => p.text ?? '').join(''),
-            toolCall: fc ? { id: `gemini_${Date.now()}`, name: fc.name, arguments: args(fc.args) } : undefined,
+            toolCall: fc ? { id: `gemini_${Date.now()}`, name: fc.name, arguments: args(fc.args), ...(fcPart?.thoughtSignature ? { thoughtSignature: fcPart.thoughtSignature } : {}) } : undefined,
         };
     }
 
@@ -590,7 +620,7 @@ export function extractStreamDelta(data: unknown, provider: AnyProvider): string
     return openai?.choices?.[0]?.delta?.content ?? '';
 }
 
-export function extractStreamToolCall(data: unknown, provider: AnyProvider): { id: string; name: string; arguments: string } | null {
+export function extractStreamToolCall(data: unknown, provider: AnyProvider): { id: string; name: string; arguments: string; thoughtSignature?: string } | null {
     const format = getApiFormat(provider);
 
     if (format === 'claude') {
@@ -608,8 +638,8 @@ export function extractStreamToolCall(data: unknown, provider: AnyProvider): { i
         const gemini = data as { candidates?: { content?: { parts?: { functionCall?: { name: string; args: Record<string, unknown> } }[] } }[] };
         const fc = gemini?.candidates?.[0]?.content?.parts?.find(p => (p as { functionCall?: unknown }).functionCall);
         if (fc) {
-            const fCall = (fc as { functionCall: { name: string; args: Record<string, unknown> } }).functionCall;
-            return { id: `gemini_${Date.now()}`, name: fCall.name, arguments: JSON.stringify(fCall.args) };
+            const { functionCall: fCall, thoughtSignature } = fc as { functionCall: { name: string; args: Record<string, unknown> }; thoughtSignature?: string };
+            return { id: `gemini_${Date.now()}`, name: fCall.name, arguments: JSON.stringify(fCall.args ?? {}), ...(thoughtSignature ? { thoughtSignature } : {}) };
         }
         return null;
     }

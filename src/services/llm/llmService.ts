@@ -27,7 +27,7 @@ export async function sendMessage(
     provider: EndpointConfig | ProviderConfig,
     messages: OpenAIMessage[],
     onChunk: (text: string) => void,
-    onDone: (text: string, toolCall?: { id: string; name: string; arguments: string }, reasoningContent?: string) => void,
+    onDone: (text: string, toolCall?: { id: string; name: string; arguments: string; thoughtSignature?: string }, reasoningContent?: string) => void,
     onError: (err: string) => void,
     tools?: unknown[],
     abortController?: AbortController,
@@ -149,6 +149,7 @@ export async function sendMessage(
             let tcId = '';
             let tcName = '';
             let tcArgs = '';
+            let tcSignature: string | undefined;
 
             if (!streaming) {
                 // Streaming off: one JSON reply, shown all at once.
@@ -159,7 +160,7 @@ export async function sendMessage(
                 fullText = reply.text;
                 reasoningContent = reply.reasoning;
                 if (reasoningContent) onReasoning?.(reasoningContent);
-                if (reply.toolCall) ({ id: tcId, name: tcName, arguments: tcArgs } = reply.toolCall);
+                if (reply.toolCall) ({ id: tcId, name: tcName, arguments: tcArgs, thoughtSignature: tcSignature } = reply.toolCall);
                 if (fullText) onChunk(fullText);
             } else {
                 const reader = res.body?.getReader();
@@ -215,7 +216,10 @@ export async function sendMessage(
                                 const tc = extractStreamToolCall(parsed, provider);
                                 if (tc) {
                                     if (tc.id) tcId = tc.id;
-                                    if (tc.name) tcName = tc.name;
+                                    if (tc.name) {
+                                        tcName = tc.name;
+                                        tcSignature = tc.thoughtSignature;
+                                    }
                                     if (tc.arguments) tcArgs += tc.arguments;
                                 }
                             } catch {
@@ -309,7 +313,7 @@ export async function sendMessage(
             recordDebugResponse(tcName ? { toolCall: { name: tcName, arguments: tcArgs } } : undefined);
             if (tcName) {
                 trackerHandle.settleSuccess();
-                onDone(fullText, { id: tcId, name: tcName, arguments: tcArgs }, reasoningContent || undefined);
+                onDone(fullText, { id: tcId, name: tcName, arguments: tcArgs, ...(tcSignature ? { thoughtSignature: tcSignature } : {}) }, reasoningContent || undefined);
             } else {
                 trackerHandle.settleSuccess();
                 onDone(fullText, undefined, reasoningContent || undefined);

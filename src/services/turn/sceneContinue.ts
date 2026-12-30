@@ -236,6 +236,7 @@ export function generateSceneContinuation(
                                 id: toolCall.id,
                                 type: 'function' as const,
                                 function: { name: toolCall.name, arguments: toolCall.arguments },
+                                ...(toolCall.thoughtSignature ? { thought_signature: toolCall.thoughtSignature } : {}),
                             }],
                         } as OpenAIMessage);
                         currentPayload.push({

@@ -151,7 +151,14 @@ async function runInner(
             [{ role: 'user', content: prompt }],
             { stream: false, max_tokens: maxTokens, thinkingEffort: effort }
         );
-        if (opts?.temperature !== undefined) built.temperature = opts.temperature;
+        if (opts?.temperature !== undefined) {
+            // Gemini rejects a top-level `temperature`; it belongs in generationConfig.
+            if (format === 'gemini') {
+                built.generationConfig = { ...(built.generationConfig as Record<string, unknown> | undefined), temperature: opts.temperature };
+            } else {
+                built.temperature = opts.temperature;
+            }
+        }
         return built;
     };
     let body = buildBody(opts?.maxTokens, resolvedEffort);
