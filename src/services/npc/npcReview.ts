@@ -21,7 +21,11 @@ const BATCH_SIZE = 40;
 function shorten(s: string | undefined, max = 80): string {
     if (!s) return '';
     const t = s.replace(/\s+/g, ' ').trim();
-    return t.length > max ? t.slice(0, max) + '…' : t;
+    if (t.length <= max) return t;
+    const last = t.charCodeAt(max - 1);
+    const next = t.charCodeAt(max);
+    const end = last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? max - 1 : max;
+    return t.slice(0, end) + '…';
 }
 
 const INPUT_DELIMITER = '----- INPUT -----';
