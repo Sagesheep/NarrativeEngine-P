@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { buildChatBody, parseCustomBody } from '../llmApiHelper';
 import { buildPayload } from '../../services/payload/payloadBuilder';
 import type { EndpointConfig, GameContext, AppSettings, ChatMessage, ArchiveChapter, ArchiveIndexEntry } from '../../types';
+import { getToolDefinitions } from '../../services/turn/toolHandlers';
 
 const claudeProvider: EndpointConfig = {
     endpoint: 'https://api.anthropic.com',
@@ -442,5 +443,47 @@ describe('custom body', () => {
         expect(buildChatBody({ ...base, customBody: '[1, 2]' }, messages)).not.toHaveProperty('0');
         expect(parseCustomBody('[1]')).toHaveProperty('error');
         expect(parseCustomBody('  ')).toEqual({ fields: {} });
+    });
+});
+
+describe('Claude tools and adaptive models', () => {
+    const messages = [{ role: 'user', content: 'hi' }];
+    const tool = { type: 'function', function: { name: 'roll_dice', description: 'Roll', parameters: { type: 'object', properties: {} } } };
+    const claude = (modelName: string): EndpointConfig => ({ ...claudeProvider, modelName });
+
+    it('sends tools in Claude form, one call at a time', () => {
+        const body = buildChatBody(claude('claude-opus-5-6'), messages, { tools: [tool] });
+        expect(body.tools).toEqual([{ name: 'roll_dice', description: 'Roll', input_schema: { type: 'object', properties: {} } }]);
+        expect(body.tool_choice).toEqual({ type: 'auto', disable_parallel_tool_use: true });
+    });
+
+    it('converts every tool the game offers', () => {
+        const body = buildChatBody(claude('claude-opus-5-6'), messages, {
+            tools: getToolDefinitions({ allowDiceTool: true, allowCombatTool: true, allowAbilityTool: true }),
+        });
+        const tools = body.tools as { type?: string; name?: string; input_schema?: { type?: string } }[];
+        expect(tools.length).toBeGreaterThan(3);
+        for (const t of tools) {
+            expect(t.type).toBeUndefined();
+            expect(t.name).toBeTruthy();
+            expect(t.input_schema?.type).toBe('object');
+        }
+    });
+
+    it.each(['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-4-7'])('%s gets effort, never sampling or a budget', (model) => {
+        const body = buildChatBody(claude(model), messages, { temperature: 0.8, sampling: { top_p: 0.9, top_k: 40, max_tokens: 256 }, thinkingEffort: 'high' });
+        expect(body.temperature).toBeUndefined();
+        expect(body.top_p).toBeUndefined();
+        expect(body.top_k).toBeUndefined();
+        expect(body.thinking).toBeUndefined();
+        expect(body.output_config).toEqual({ effort: 'high' });
+        expect(body.max_tokens).toBeGreaterThan(4096);
+    });
+
+    it.each(['claude-sonnet-4-20250514', 'claude-sonnet-4-6', 'claude-haiku-4-5-20251001'])('%s keeps sampling and the budget', (model) => {
+        const body = buildChatBody(claude(model), messages, { temperature: 0.8, thinkingEffort: 'low' });
+        expect(body.temperature).toBe(0.8);
+        expect(body.thinking).toEqual({ type: 'enabled', budget_tokens: 1024 });
+        expect(body.output_config).toBeUndefined();
     });
 });
